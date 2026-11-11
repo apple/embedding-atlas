@@ -92,6 +92,8 @@ def arrow_to_bytes(arrow: pa.RecordBatchReader):
 
 
 def to_parquet_bytes(df: IntoDataFrame) -> bytes:
+    if isinstance(df, pd.DataFrame) and all(name is None for name in df.index.names):
+        df = df.reset_index(drop=True)
     arrow_table = nw.from_native(df, eager_only=True).to_arrow()
     sink = pa.BufferOutputStream()
     pq.write_table(arrow_table, sink)

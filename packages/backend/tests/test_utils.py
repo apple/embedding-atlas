@@ -1,8 +1,11 @@
 # Copyright (c) 2025 Apple Inc. Licensed under MIT License.
 
+import io
+
 import pandas as pd
+import pyarrow.parquet as pq
 import pytest
-from embedding_atlas.utils import load_pandas_data
+from embedding_atlas.utils import load_pandas_data, to_parquet_bytes
 
 
 @pytest.mark.parametrize("suffix", [".jsonl", ".ndjson"])
@@ -47,3 +50,20 @@ def test_load_pandas_data_compressed_json(tmp_path, filename, lines):
     df = load_pandas_data(str(path))
 
     assert df.equals(expected)
+
+
+def test_to_parquet_bytes_drops_unnamed_pandas_index():
+    df = pd.concat([pd.DataFrame({"a": [1, 2]}), pd.DataFrame({"a": [3]})])
+
+    table = pq.read_table(io.BytesIO(to_parquet_bytes(df)))
+
+    assert table.column_names == ["a"]
+    assert table.column("a").to_pylist() == [1, 2, 3]
+
+
+def test_to_parquet_bytes_keeps_named_pandas_index():
+    df = pd.DataFrame({"id": ["x", "y"], "a": [1, 2]}).set_index("id")
+
+    table = pq.read_table(io.BytesIO(to_parquet_bytes(df)))
+
+    assert sorted(table.column_names) == ["a", "id"]
