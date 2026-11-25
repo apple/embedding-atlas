@@ -144,37 +144,68 @@ pub(crate) fn jitter_duplicate_rows(
     rng: &mut Xoshiro256StarStar,
 ) -> Array2<f32> {
     let n = embedding.nrows();
+    let dim = embedding.ncols();
+    if n < 2 || dim == 0 {
+        return embedding;
+    }
+    // Rows compared by bit pattern (as the jitter needs exact coincidence), without
+    // allocating a key per row.
+    let bits = |i: usize, d: usize| embedding[[i, d]].to_bits();
     let mut order: Vec<usize> = (0..n).collect();
-    let row_key = |i: usize| {
-        embedding
-            .row(i)
-            .iter()
-            .map(|x| x.to_bits())
-            .collect::<Vec<_>>()
-    };
-    order.sort_by_cached_key(|&i| row_key(i));
-    let has_duplicates = order.windows(2).any(|w| row_key(w[0]) == row_key(w[1]));
+    order.sort_unstable_by(|&a, &b| {
+        (0..dim)
+            .map(|d| bits(a, d))
+            .cmp((0..dim).map(|d| bits(b, d)))
+    });
+    let has_duplicates = order
+        .windows(2)
+        .any(|w| (0..dim).all(|d| bits(w[0], d) == bits(w[1], d)));
     if !has_duplicates {
         return embedding;
     }
 
+    // Exact nearest-neighbour distance of each sampled row, found by scanning rows in
+    // order of the first coordinate outwards from the query and stopping once that
+    // coordinate's gap alone exceeds the best distance (the squared distance, summed
+    // from the first coordinate, is never below that term). Same values as a
+    // brute-force scan, in near-linear rather than O(n) time per query.
+    let mut by_x: Vec<usize> = (0..n).collect();
+    by_x.sort_unstable_by(|&a, &b| embedding[[a, 0]].total_cmp(&embedding[[b, 0]]));
+    let mut position = vec![0usize; n];
+    for (p, &i) in by_x.iter().enumerate() {
+        position[i] = p;
+    }
+    let squared = |i: usize, j: usize| -> f32 {
+        embedding
+            .row(i)
+            .iter()
+            .zip(embedding.row(j).iter())
+            .map(|(a, b)| (a - b) * (a - b))
+            .sum()
+    };
+    let gap = |i: usize, j: usize| {
+        let dx = embedding[[i, 0]] - embedding[[j, 0]];
+        dx * dx
+    };
     let stride = n.div_ceil(JITTER_NEIGHBOR_QUERIES);
     let nearest: Vec<f64> = (0..n)
         .step_by(stride)
         .map(|i| {
-            (0..n)
-                .filter(|&j| j != i)
-                .map(|j| {
-                    let squared: f32 = embedding
-                        .row(i)
-                        .iter()
-                        .zip(embedding.row(j).iter())
-                        .map(|(a, b)| (a - b) * (a - b))
-                        .sum();
-                    squared as f64
-                })
-                .fold(f64::INFINITY, f64::min)
-                .sqrt()
+            let mut best = f64::INFINITY;
+            let p = position[i];
+            for &j in by_x[p + 1..].iter() {
+                if gap(i, j) as f64 > best {
+                    break;
+                }
+                best = best.min(squared(i, j) as f64);
+            }
+            for &j in by_x[..p].iter().rev() {
+                if gap(i, j) as f64 > best {
+                    break;
+                }
+                best = best.min(squared(i, j) as f64);
+            }
+            best.sqrt()
         })
         .collect();
     let mean_distance = nearest.iter().sum::<f64>() / nearest.len() as f64;
@@ -328,6 +359,87 @@ mod tests {
             rescale_embedding(&mut embedding, method, 1.0, 1.0, &graph_without_edges(3));
             assert!(embedding.iter().all(|x| x.is_finite()));
             assert!(embedding.column(1).iter().all(|&x| x == 0.0));
+        }
+    }
+
+    /// The original brute-force implementation, to check the fast one against.
+    #[allow(clippy::needless_range_loop)]
+    /// When rows of `embedding` coincide, add Gaussian noise of scale
+    /// `0.001 * mean nearest-neighbour distance`, so that coincident points can separate.
+    /// The mean is estimated from an evenly spaced subset of the rows.
+    fn reference_jitter_duplicate_rows(
+        mut embedding: Array2<f32>,
+        rng: &mut Xoshiro256StarStar,
+    ) -> Array2<f32> {
+        let n = embedding.nrows();
+        let mut order: Vec<usize> = (0..n).collect();
+        let row_key = |i: usize| {
+            embedding
+                .row(i)
+                .iter()
+                .map(|x| x.to_bits())
+                .collect::<Vec<_>>()
+        };
+        order.sort_by_cached_key(|&i| row_key(i));
+        let has_duplicates = order.windows(2).any(|w| row_key(w[0]) == row_key(w[1]));
+        if !has_duplicates {
+            return embedding;
+        }
+
+        let stride = n.div_ceil(JITTER_NEIGHBOR_QUERIES);
+        let nearest: Vec<f64> = (0..n)
+            .step_by(stride)
+            .map(|i| {
+                (0..n)
+                    .filter(|&j| j != i)
+                    .map(|j| {
+                        let squared: f32 = embedding
+                            .row(i)
+                            .iter()
+                            .zip(embedding.row(j).iter())
+                            .map(|(a, b)| (a - b) * (a - b))
+                            .sum();
+                        squared as f64
+                    })
+                    .fold(f64::INFINITY, f64::min)
+                    .sqrt()
+            })
+            .collect();
+        let mean_distance = nearest.iter().sum::<f64>() / nearest.len() as f64;
+        let scale = JITTER_SCALE * mean_distance;
+        embedding.mapv_inplace(|x| x + (scale * standard_normal(rng)) as f32);
+        embedding
+    }
+
+    #[test]
+    fn jitter_matches_brute_force_reference_bit_for_bit() {
+        // Many exact duplicates (as in maps of corpora with repeated documents), ties
+        // in the first coordinate, and a 3-d case.
+        for (n, dim, seed) in [(5000, 2, 11), (3000, 3, 12), (40, 2, 13)] {
+            // Distinct quasi-random points; every 7th row duplicates an earlier one and
+            // every 11th has a rounded first coordinate (ties).
+            let embedding = Array2::from_shape_fn((n, dim), |(i, d)| {
+                let i = if i % 7 == 0 { i / 7 } else { i };
+                let v = (i as f32 * [0.754_877_7, 0.569_840_3, 0.410_3][d]).fract() * 20.0;
+                if d == 0 && i % 11 == 0 {
+                    v.round()
+                } else {
+                    v
+                }
+            });
+            let fast = jitter_duplicate_rows(
+                embedding.clone(),
+                &mut Xoshiro256StarStar::seed_from_u64(seed),
+            );
+            let slow = reference_jitter_duplicate_rows(
+                embedding.clone(),
+                &mut Xoshiro256StarStar::seed_from_u64(seed),
+            );
+            assert_ne!(fast, embedding);
+            assert_eq!(
+                fast.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
+                slow.iter().map(|x| x.to_bits()).collect::<Vec<_>>()
+            );
         }
     }
 
