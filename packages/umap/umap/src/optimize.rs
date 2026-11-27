@@ -699,6 +699,50 @@ impl UmapOptimizer {
         }
     }
 
+    /// Advance the layout by `n_epochs` along the optimizer's own learning-rate
+    /// schedule (the umap-learn 0.6 warm-up/decay for Momentum and Adam, linear
+    /// decay over the horizon for SGD), continuing from the current epoch. Running
+    /// `step_scheduled` repeatedly to the horizon follows the same trajectory as a
+    /// single [`run_to`](Self::run_to), so callers can render every epoch of a
+    /// standard run.
+    pub async fn step_scheduled(&mut self, n_epochs: usize) {
+        let until = (self.current_epoch + n_epochs as u64).min(self.n_epochs as u64);
+        if self.optimizer.modern_kind().is_some() {
+            self.run_modern(until, RateMode::Schedule, None).await;
+            return;
+        }
+
+        let initial_alpha = self.params.alpha;
+        let horizon = self.n_epochs.max(1) as f32;
+        let decayed = |params: LiveParams, epoch: u64| LiveParams {
+            alpha: (initial_alpha * (1.0 - epoch as f32 / horizon)).max(0.0),
+            ..params
+        };
+
+        #[cfg(feature = "gpu")]
+        if self.gpu_sgd_active() {
+            while self.current_epoch < until {
+                let epoch = self.current_epoch;
+                self.run_gpu_sgd_epoch(decayed(self.params, epoch), 0);
+                self.current_epoch += 1;
+            }
+            self.download_from_gpu().await;
+            return;
+        }
+
+        while self.current_epoch < until {
+            let epoch = self.current_epoch;
+            self.run_cpu_epoch(decayed(self.params, epoch));
+            self.current_epoch += 1;
+        }
+    }
+
+    /// The schedule horizon (total epochs) used by
+    /// [`step_scheduled`](Self::step_scheduled).
+    pub fn n_epochs(&self) -> usize {
+        self.n_epochs
+    }
+
     /// Run to a fixed horizon with linear learning-rate decay, mirroring standard
     /// run-to-completion UMAP. A fresh optimizer started at epoch 0 reproduces the
     /// reference layout (modulo the f64 schedule counters).
@@ -1021,6 +1065,30 @@ mod tests {
         pollster::block_on(sorted.step(30));
         pollster::block_on(unsorted.step(30));
         assert_eq!(sorted.embedding(), unsorted.embedding());
+    }
+
+    #[test]
+    fn step_scheduled_reproduces_run_to() {
+        let (head, tail, eps) = clique_ring(6, 6);
+        for good_initialization in [false, true] {
+            let mut whole = adam_optimizer(head.clone(), tail.clone(), &eps);
+            let mut stepped = adam_optimizer(head.clone(), tail.clone(), &eps);
+            for opt in [&mut whole, &mut stepped] {
+                opt.set_good_initialization(good_initialization);
+                opt.set_n_epochs(120);
+            }
+            let mut logger = Logger::new(false, None, &[]);
+            pollster::block_on(whole.run_to(120, &mut logger));
+            while stepped.current_epoch() < 120 {
+                pollster::block_on(stepped.step_scheduled(7));
+            }
+            assert_eq!(stepped.current_epoch(), 120);
+            assert_eq!(whole.embedding(), stepped.embedding());
+
+            // The horizon is a hard stop.
+            pollster::block_on(stepped.step_scheduled(5));
+            assert_eq!(stepped.current_epoch(), 120);
+        }
     }
 
     #[cfg(feature = "gpu")]

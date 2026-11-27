@@ -225,6 +225,20 @@ export interface UMAP {
   step(nEpochs?: number): Promise<void>;
 
   /**
+   * Advance the layout by `nEpochs` along the optimizer's own annealing schedule
+   * (the umap-learn 0.6 warm-up/decay for "adam"/"momentum", linear decay for
+   * "sgd") over the `nEpochs` horizon, stopping at the horizon. Stepping to the
+   * horizon reproduces `run()` one frame at a time. Default: 1 epoch.
+   */
+  stepScheduled(nEpochs?: number): Promise<void>;
+
+  /** The schedule horizon (total epochs) of `run` and `stepScheduled`. */
+  readonly nEpochs: number;
+
+  /** Change the schedule horizon of `run` and `stepScheduled`. Queued. */
+  setNEpochs(nEpochs: number): void;
+
+  /**
    * Update live parameters; they apply from the next epoch. `learningRate` is
    * used flat by `step` and as the peak by `run`; for "momentum" the current
    * velocity is rescaled to the new rate. `minDist`/`spread` re-fit the output

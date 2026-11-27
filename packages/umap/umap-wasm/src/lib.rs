@@ -723,6 +723,28 @@ impl Umap {
         self.optimizer.step(n_epochs).await;
     }
 
+    /// Advance the layout by `n_epochs` along the optimizer's own annealing
+    /// schedule (umap-learn 0.6 warm-up/decay for Adam/Momentum), stopping at the
+    /// `nEpochs` horizon. Stepping to the horizon reproduces `run()` epoch by
+    /// epoch, which is what a live animation of a standard run needs.
+    #[wasm_bindgen(js_name = "stepScheduled")]
+    pub async fn step_scheduled(&mut self, n_epochs: usize) {
+        self.optimizer.step_scheduled(n_epochs).await;
+    }
+
+    /// The schedule horizon used by `run()` and `stepScheduled()`.
+    #[wasm_bindgen(getter, js_name = "nEpochs")]
+    pub fn n_epochs(&self) -> usize {
+        self.n_epochs
+    }
+
+    /// Change the schedule horizon used by `run()` and `stepScheduled()`.
+    #[wasm_bindgen(js_name = "setNEpochs")]
+    pub fn set_n_epochs(&mut self, n_epochs: usize) {
+        self.n_epochs = n_epochs.max(1);
+        self.optimizer.set_n_epochs(self.n_epochs);
+    }
+
     /// Update live parameters. `min_dist`/`spread` re-fit the a/b curve, but only
     /// when their (clamped) values actually change — callers typically re-send the
     /// merged parameter set on every partial update, and the fit is not cheap.

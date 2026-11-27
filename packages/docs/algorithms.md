@@ -67,6 +67,16 @@ while (umap.epoch < 200) {
 After the layout has converged, start the learning rate again to make a parameter change visible.
 `setOptimizer` switches the optimizer, and `reset` re-initializes the layout (see below).
 
+To animate a standard run instead, call `stepScheduled(n)`. It follows the optimizer's own learning-rate schedule over the `nEpochs` horizon and stops there, so stepping to the horizon gives the same layout as `run`.
+`setNEpochs` changes the horizon.
+
+```js
+while (umap.epoch < umap.nEpochs) {
+  await umap.stepScheduled(1);
+  draw(umap.embedding);
+}
+```
+
 ### UMAP options
 
 The viewer computes projections in the browser with the umap-learn 0.6 pipeline.
