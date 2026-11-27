@@ -745,6 +745,33 @@ impl Umap {
         self.optimizer.set_n_epochs(self.n_epochs);
     }
 
+    /// Select the shorter, gentler Adam/Momentum warm-up meant for an initial
+    /// layout that is already good (as for "recursive" init, or an existing
+    /// layout passed via `initEmbedding`).
+    #[wasm_bindgen(js_name = "setGoodInitialization")]
+    pub fn set_good_initialization(&mut self, good: bool) {
+        self.optimizer.set_good_initialization(good);
+    }
+
+    /// Replace the embedding with a caller-supplied one (flat row-major,
+    /// n_rows * n_components) and restart the schedule from epoch 0. With
+    /// `rescale`, it goes through the same jitter + rescale as `initEmbedding`;
+    /// without, the coordinates are used as given.
+    #[wasm_bindgen(js_name = "resetEmbedding")]
+    pub fn reset_embedding(&mut self, embedding: Vec<f32>, rescale: bool) -> Result<(), JsError> {
+        let array = parse_owned_data(embedding, self.n_rows, self.n_components)?;
+        let array = if rescale {
+            self.init_plan.set_init(Init::Custom(array));
+            self.init_plan
+                .initial_embedding(&self.graph, None)
+                .map_err(|e| JsError::new(&e.to_string()))?
+        } else {
+            array
+        };
+        self.optimizer.reinit_embedding(array);
+        Ok(())
+    }
+
     /// Update live parameters. `min_dist`/`spread` re-fit the a/b curve, but only
     /// when their (clamped) values actually change — callers typically re-send the
     /// merged parameter set on every partial update, and the fit is not cheap.

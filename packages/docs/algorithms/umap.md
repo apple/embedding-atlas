@@ -73,6 +73,9 @@ while (umap.epoch < 200) {
 `setParameters` also changes `minDist`, `spread`, `repulsionStrength`, and `negativeSampleRate` while the algorithm runs.
 After the layout has converged, start the learning rate again to make a parameter change visible.
 `setOptimizer` switches the optimizer, and `reset` re-initializes the layout.
+To start again from a layout you supply, for example an edited map, use `resetEmbedding(embedding)`.
+By default the layout is jittered and rescaled like `initEmbedding`. With `{ rescale: false }` it is used as given.
+If the new layout is already close to the result, `setGoodInitialization(true)` selects the shorter warm-up of the Adam and momentum optimizers.
 
 The [demo](#demo) at the top of this page runs UMAP this way in a web worker.
 

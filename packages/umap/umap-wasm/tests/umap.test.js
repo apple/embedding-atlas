@@ -791,6 +791,36 @@ describe("createUMAPFromKNN", () => {
     expect(Math.abs(meanX)).toBeLessThan(1e-3);
   });
 
+  it("resetEmbedding restarts from epoch 0, as given or rescaled", async () => {
+    const { knnIndices, knnDistances } = await makeKnn();
+    umap = await createUMAPFromKNN(COUNT, OUTPUT_DIM, knnIndices, knnDistances, {
+      seed: 42,
+      nEpochs: 20,
+      compatibilityLayout: false,
+    });
+    await umap.step(5);
+    const line = makeLineInit();
+
+    umap.resetEmbedding(line, { rescale: false });
+    expect(umap.epoch).toBe(0);
+    expect(umap.embedding).toEqual(line);
+
+    await umap.step(5);
+    umap.resetEmbedding(line);
+    expect(umap.epoch).toBe(0);
+    expectLineOrder(umap.embedding);
+    let meanX = 0;
+    for (let i = 0; i < COUNT; i++) meanX += umap.embedding[i * 2] / COUNT;
+    expect(Math.abs(meanX)).toBeLessThan(1e-3);
+
+    umap.setGoodInitialization(true);
+    await umap.run();
+    expect(umap.epoch).toBe(20);
+    for (const v of umap.embedding) expect(Number.isFinite(v)).toBe(true);
+
+    expect(() => umap.resetEmbedding(new Float32Array(3))).toThrow();
+  });
+
   it("rejects an initEmbedding of the wrong length", async () => {
     const { knnIndices, knnDistances } = await makeKnn();
     await expect(
