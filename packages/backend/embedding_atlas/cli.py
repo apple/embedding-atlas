@@ -318,14 +318,14 @@ def import_modules(names: list[str]):
     "Wrap an expression in UNNEST(...) when the key is list-valued (e.g. a list/struct-list column). "
     "NAME must match a --table NAME. "
     "Example: --table-relation features "
-    "'mainKey=UNNEST(list_transform(features, s -> s.feature));key=feature'. "
+    "'mainKey=UNNEST(list_transform(features, lambda __el: __el.feature));key=feature'. "
     "Can be specified multiple times.",
 )
 @click.option(
     "--duckdb",
     type=str,
     default="server",
-    help="DuckDB connection mode: 'wasm' (run in browser), 'server' (run on this server), or URI (e.g., 'ws://localhost:3000').",
+    help="DuckDB connection mode: 'wasm' (run in browser), 'server' (run on this server), or the URI of a remote server that accepts Mosaic REST queries (starting with 'http://' or 'https://').",
 )
 @click.option(
     "--host",

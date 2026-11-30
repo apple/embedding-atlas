@@ -13,7 +13,7 @@ export default defineConfig({
     svelte(),
     wasm(),
     icons({ compiler: "svelte" }),
-    dts({ rollupTypes: true }),
+    dts({ bundleTypes: true }),
     tsJsonSchemaPlugin(),
     fixAbsoluteImport(),
   ],

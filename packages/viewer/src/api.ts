@@ -3,8 +3,8 @@
 // The component API for embedding viewer.
 
 import type { EmbeddingViewConfig, Label } from "@embedding-atlas/component";
+import { mountComponent, type MountedComponent } from "@embedding-atlas/utils/svelte";
 import type { Coordinator } from "@uwdata/mosaic-core";
-import { createClassComponent } from "svelte/legacy";
 
 import Component from "./EmbeddingAtlas.svelte";
 
@@ -91,8 +91,7 @@ export interface EmbeddingAtlasProps {
 
   /** A callback to export the currently selected points. */
   onExportSelection?:
-    | ((predicate: string | null, format: "json" | "jsonl" | "csv" | "parquet") => Promise<void>)
-    | null;
+    ((predicate: string | null, format: "json" | "jsonl" | "csv" | "parquet") => Promise<void>) | null;
 
   /** A callback to download the application as archive. */
   onExportApplication?: (() => Promise<void>) | null;
@@ -222,13 +221,10 @@ export interface Searcher {
 }
 
 export class EmbeddingAtlas {
-  private component: any;
+  private component: MountedComponent<EmbeddingAtlasProps>;
   private container: HTMLDivElement;
-  private currentProps: EmbeddingAtlasProps;
 
   constructor(target: HTMLElement, props: EmbeddingAtlasProps) {
-    this.currentProps = { ...props };
-
     // Container element
     this.container = document.createElement("div");
     this.container.style.display = "flex";
@@ -255,22 +251,15 @@ export class EmbeddingAtlas {
     shadowRoot.appendChild(innerContainer);
 
     // The Svelte component
-    this.component = createClassComponent({ component: Component, target: innerContainer, props: props });
+    this.component = mountComponent(Component, innerContainer, props);
   }
 
   update(props: Partial<EmbeddingAtlasProps>) {
-    let updates: Partial<EmbeddingAtlasProps> = {};
-    for (let key in props) {
-      if ((props as any)[key] !== (this.currentProps as any)[key]) {
-        (updates as any)[key] = (props as any)[key];
-        (this.currentProps as any)[key] = (props as any)[key];
-      }
-    }
-    this.component.$set(updates);
+    this.component.update(props);
   }
 
   destroy() {
-    this.component.$destroy();
+    this.component.destroy();
     this.container.remove();
   }
 }

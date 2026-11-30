@@ -164,10 +164,6 @@ class EmbeddingAtlasWidget(anywidget.AnyWidget):
             elif command == "exec":
                 self._connection.execute(sql)
                 self.send({"type": "exec", "uuid": uuid})
-            elif command == "json":
-                result = self._connection.sql(sql).to_df()
-                json = result.to_dict(orient="records")
-                self.send({"type": "json", "uuid": uuid, "result": json})
             else:
                 raise ValueError(f"Unknown command {command}")
         except Exception as e:

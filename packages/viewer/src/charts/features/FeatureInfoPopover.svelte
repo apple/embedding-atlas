@@ -3,9 +3,7 @@
   import type { ListItem } from "./features_list_store.js";
 
   export type RelatedState =
-    | { status: "loading" }
-    | { status: "error"; message: string }
-    | { status: "ready"; items: ListItem[] };
+    { status: "loading" } | { status: "error"; message: string } | { status: "ready"; items: ListItem[] };
 </script>
 
 <script lang="ts">

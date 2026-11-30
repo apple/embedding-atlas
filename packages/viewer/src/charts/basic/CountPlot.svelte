@@ -267,7 +267,7 @@
               // List contains something not in the list of known values
               let literals =
                 chartData?.items.filter((x) => x.special == undefined).map((v) => SQL.literal(v.value)) ?? [];
-              return SQL.sql`len(list_filter(${expr}, x -> x NOT IN (${literals.join(",")}))) > 0`;
+              return SQL.sql`len(list_filter(${expr}, lambda __el: __el NOT IN (${literals.join(",")}))) > 0`;
             } else {
               return SQL.listContains(expr, SQL.literal(sel));
             }
@@ -290,6 +290,7 @@
       let clause: SelectionClause = {
         source: source,
         clients: new Set([client]),
+        fields: [],
         ...(selection != null && selection.length > 0
           ? { value: selection, predicate: makePredicate(selection) }
           : { value: null, predicate: null }),
@@ -302,6 +303,7 @@
       filter.update({
         source: source,
         clients: new Set([client]),
+        fields: [],
         value: null,
         predicate: null,
       });

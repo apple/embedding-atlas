@@ -77,9 +77,7 @@ export interface RecursiveInitOptions {
   coarsenOnLayoutWeights?: boolean;
   maxPropagationSweeps?: number;
   curveSchedule?:
-    | "strongToOne"
-    | "original"
-    | { initialA: number; initialB: number; recursiveA: number; recursiveB: number };
+    "strongToOne" | "original" | { initialA: number; initialB: number; recursiveA: number; recursiveB: number };
   goodInitializationPolicy?: "heuristic" | "available" | "always" | "never";
   removeCoarseDiagonal?: boolean;
   anchorMethod?: "sampledPca" | "projectedPca" | "fullPca";

@@ -37,7 +37,9 @@
         px-2 py-1 rounded text-md leading-tight shadow-sm
         bg-slate-100 text-slate-500 border border-slate-300
         dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700
-        pointer-events-none z-50 opacity-0 group-hover:opacity-100 transition-opacity">{title}</span
+        pointer-events-none z-50 opacity-0 group-hover:opacity-100 transition-opacity"
     >
+      {title}
+    </span>
   {/if}
 </button>

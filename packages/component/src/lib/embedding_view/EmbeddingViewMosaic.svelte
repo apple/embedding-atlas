@@ -753,6 +753,7 @@
       captured.update({
         source: client,
         clients: clauseClients,
+        fields: [],
         predicate: value != null ? predicate(value) : null,
         value: value,
       });
@@ -764,6 +765,7 @@
       captured.update({
         source: client,
         clients: clauseClients,
+        fields: [],
         value: null,
         predicate: null,
       });
@@ -869,6 +871,7 @@
       let clause = {
         source: client,
         clients: clauseClients,
+        fields: [],
         predicate: value != null ? predicateForRangeSelection(source, value) : null,
         value: value,
       };
@@ -880,6 +883,7 @@
       captured.update({
         source: client,
         clients: clauseClients,
+        fields: [],
         value: null,
         predicate: null,
       });

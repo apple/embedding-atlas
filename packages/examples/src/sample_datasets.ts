@@ -64,7 +64,7 @@ export async function createSampleDataTable(coordinator: Coordinator, table: str
     CREATE OR REPLACE MACRO random_choice(list, f) AS list_element(list, 1 + floor(pow(random(), f) * len(list))::INT);
     CREATE OR REPLACE MACRO random_invalid(x) AS CASE WHEN random() < 0.02 THEN random_choice(['NaN','Inf','-Inf', Null], 2)::DOUBLE ELSE x END;
     CREATE OR REPLACE MACRO shuffle_hash(x, v) AS x + hash(v) % 5;
-    CREATE OR REPLACE MACRO random_concat(list, n) AS list_reduce(list_transform(range(n), x -> random_choice(list, 1)), (a, b) -> concat(a, ', ', b));;
+    CREATE OR REPLACE MACRO random_concat(list, n) AS list_reduce(list_transform(range(n), lambda __el: random_choice(list, 1)), lambda __acc, __el: concat(__acc, ', ', __el));;
 
     CREATE OR REPLACE TABLE ${table} AS (
       SELECT

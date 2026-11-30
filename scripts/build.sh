@@ -15,11 +15,6 @@ if ! command -v cargo &> /dev/null; then
   missing=1
 fi
 
-if ! command -v wasm-bindgen &> /dev/null; then
-  echo "Error: wasm-bindgen is not installed. Install it with: cargo install -f wasm-bindgen-cli --version 0.2.114"
-  missing=1
-fi
-
 if ! command -v uv &> /dev/null; then
   echo "Error: uv is not installed. Install it from https://docs.astral.sh/uv/"
   missing=1

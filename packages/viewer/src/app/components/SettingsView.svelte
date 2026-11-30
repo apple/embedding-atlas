@@ -200,9 +200,9 @@
         />
       </div>
       <p class="text-sm text-slate-400 dark:text-slate-600">
-        Neighbors column should contain pre-computed nearest neighbors in format: <code
-          >{`{ "ids": [n1, n2, ...], "distances": [d1, d2, ...] }`}</code
-        >. IDs should be zero-based row indices.
+        Neighbors column should contain pre-computed nearest neighbors in format: <code>
+          {`{ "ids": [n1, n2, ...], "distances": [d1, d2, ...] }`}
+        </code>. IDs should be zero-based row indices.
       </p>
     {:else if embeddingMode == "from-text"}
       <div class="w-full flex flex-row items-center">

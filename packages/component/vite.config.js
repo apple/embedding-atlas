@@ -6,7 +6,7 @@ import wasm from "vite-plugin-wasm";
 
 // https://vitejs.dev/config/
 export default defineConfig({
-  plugins: [svelte(), wasm(), dts({ rollupTypes: true }), fixAbsoluteImport()],
+  plugins: [svelte(), wasm(), dts({ bundleTypes: true }), fixAbsoluteImport()],
   worker: {
     plugins: () => [wasm()],
     format: "es",

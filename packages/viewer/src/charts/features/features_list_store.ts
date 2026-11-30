@@ -198,6 +198,7 @@ export class FeaturesListStore {
     this.context.filter.update({
       source: this.selectionSource,
       clients: new Set<MosaicClient>(this.clients),
+      fields: [],
       value: null,
       predicate: null,
     });
@@ -257,6 +258,7 @@ export class FeaturesListStore {
     const clause: SelectionClause = {
       source: this.selectionSource,
       clients: new Set<MosaicClient>(this.clients),
+      fields: [],
       value,
       predicate,
     };
@@ -627,11 +629,13 @@ export class FeaturesListStore {
 /**
  * SQL expression for the list of feature names (VARCHAR[]), regardless of column
  * kind. For struct-list columns the names are projected out of each struct.
+ * The lambda parameter uses an unlikely name: DuckDB resolves `x.feature` to a
+ * table column `x` (common in embedding data) before the lambda parameter.
  */
 function featureValuesExpr(features: SQLField, kind: FeaturesKind, ctx: { table: string }): SQL.ExprNode {
   const e = fieldExpr(features, ctx);
   if (kind === "struct") {
-    return SQL.sql`list_transform(${e}, x -> x.feature)`;
+    return SQL.sql`list_transform(${e}, lambda __el: __el.feature)`;
   }
   return e;
 }
@@ -647,9 +651,9 @@ function featureValuesExpr(features: SQLField, kind: FeaturesKind, ctx: { table:
 function sourceValuesExpr(features: SQLField, kind: FeaturesKind, ctx: { table: string }): SQL.ExprNode {
   const e = fieldExpr(features, ctx);
   if (kind === "struct") {
-    return SQL.sql`list_transform(${e}, x -> COALESCE(x.source, 'default'))`;
+    return SQL.sql`list_transform(${e}, lambda __el: COALESCE(__el.source, 'default'))`;
   }
-  return SQL.sql`list_transform(${e}, x -> 'default')`;
+  return SQL.sql`list_transform(${e}, lambda __el: 'default')`;
 }
 
 /**

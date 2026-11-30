@@ -286,7 +286,8 @@
       clients: new Set([]),
       value: anyBrush ? chartState.brush : null,
       predicate: anyBrush ? SQL.and(...preds) : null,
-    } as any);
+      fields: [],
+    });
   });
 
   // The view reports brushes per axis; store them per field.
@@ -346,7 +347,7 @@
     view?.destroy();
     view = null;
     destroyClient();
-    context.filter.update({ source, clients: new Set([]), value: null, predicate: null } as any);
+    context.filter.update({ source, clients: new Set([]), value: null, predicate: null, fields: [] });
   });
 </script>
 

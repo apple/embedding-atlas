@@ -5,19 +5,24 @@
   "private": true,
   "scripts": {
     "build": "tsc --build --clean && tsc --build",
+    "check": "svelte-check --tsconfig ./svelte/tsconfig.json",
     "package": "npm run build && publint",
     "test": "vitest run"
   },
   "files": [
     "dist",
+    "svelte",
     "vite"
   ],
   "exports": {
     ".": "./dist/index.js",
+    "./svelte": "./svelte/mount_component.svelte.ts",
     "./vite": "./vite/index.js"
   },
   "devDependencies": {
-    "typescript": "^5.9.3",
+    "svelte": "5.58.0",
+    "svelte-check": "^4.4.5",
+    "typescript": "^6.0.3",
     "vitest": "^4.1.0"
   }
 }

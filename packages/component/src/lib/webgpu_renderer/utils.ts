@@ -33,15 +33,13 @@ export async function requestWebGPUDevice(requiredFeatures: GPUFeatureName[] = [
       requiredFeatures: features,
     },
     // If we cannot get the maximum limit, try lower limits
-    ...[512, 256, 128, 64, 32].map(
-      (sz): GPUDeviceDescriptor => ({
-        requiredLimits: {
-          maxBufferSize: Math.min(sz * 1048576, adapter.limits.maxBufferSize),
-          maxStorageBufferBindingSize: Math.min(sz * 1048576, adapter.limits.maxStorageBufferBindingSize),
-        },
-        requiredFeatures: features,
-      }),
-    ),
+    ...[512, 256, 128, 64, 32].map((sz): GPUDeviceDescriptor => ({
+      requiredLimits: {
+        maxBufferSize: Math.min(sz * 1048576, adapter.limits.maxBufferSize),
+        maxStorageBufferBindingSize: Math.min(sz * 1048576, adapter.limits.maxStorageBufferBindingSize),
+      },
+      requiredFeatures: features,
+    })),
   ];
 
   for (let descriptor of descriptors) {
