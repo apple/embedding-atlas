@@ -217,8 +217,10 @@
     {#snippet button({ toggle })}
       <button
         class="p-2 rounded-md border text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:bg-slate-100 hover:border-slate-100 dark:hover:bg-slate-700 dark:hover:border-slate-700"
-        onclick={toggle}><IconPlus class="w-4 h-4" /></button
+        onclick={toggle}
       >
+        <IconPlus class="w-4 h-4" />
+      </button>
     {/snippet}
     <NewTabView onCreate={() => (popupVisible = false)} />
   </PopupButton>

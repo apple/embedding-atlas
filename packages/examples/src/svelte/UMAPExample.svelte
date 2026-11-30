@@ -346,18 +346,20 @@
       <span>Use the GPU (WebGPU)</span>
     </label>
     <div class="flex flex-wrap gap-2">
-      <button class="px-2.5 border border-slate-400 rounded-sm disabled:opacity-40" onclick={start} disabled={running}
-        >Start</button
-      >
-      <button class="px-2.5 border border-slate-400 rounded-sm disabled:opacity-40" onclick={pause} disabled={!running}
-        >Pause</button
-      >
+      <button class="px-2.5 border border-slate-400 rounded-sm disabled:opacity-40" onclick={start} disabled={running}>
+        Start
+      </button>
+      <button class="px-2.5 border border-slate-400 rounded-sm disabled:opacity-40" onclick={pause} disabled={!running}>
+        Pause
+      </button>
       <button class="px-2.5 border border-slate-400 rounded-sm disabled:opacity-40" onclick={reset}>Reset</button>
       <button
         class="px-2.5 border border-slate-400 rounded-sm disabled:opacity-40"
         onclick={runOnce}
-        disabled={converged}>Run to the end</button
+        disabled={converged}
       >
+        Run to the end
+      </button>
     </div>
   </div>
   <div>

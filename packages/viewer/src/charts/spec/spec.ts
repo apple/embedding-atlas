@@ -40,15 +40,7 @@ export type AggregateFn =
 
 /** Interpolate method for line or area */
 export type Interpolate =
-  | "linear"
-  | "cardinal"
-  | "catmull-rom"
-  | "natural"
-  | "monotone"
-  | "basis"
-  | "step"
-  | "step-before"
-  | "step-after";
+  "linear" | "cardinal" | "catmull-rom" | "natural" | "monotone" | "basis" | "step" | "step-before" | "step-after";
 
 /** Encoding */
 export type Encoding =

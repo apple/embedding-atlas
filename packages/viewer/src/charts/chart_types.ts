@@ -115,12 +115,7 @@ export type BuiltinChartSpec =
 
 // State type for all builtin chart types
 export type BuiltinChartState =
-  | ChartState
-  | EmbeddingState
-  | ParallelCoordinatesState
-  | CountPlotState
-  | FeaturesListState
-  | PredicatesState;
+  ChartState | EmbeddingState | ParallelCoordinatesState | CountPlotState | FeaturesListState | PredicatesState;
 
 // Chart builders
 

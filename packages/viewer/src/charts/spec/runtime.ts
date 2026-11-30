@@ -162,6 +162,7 @@ export class ChartRuntime {
           targetFilter.update({
             source: this.source,
             clients: new Set(clients),
+            fields: [],
             value: null,
             predicate: null,
           });
@@ -1002,6 +1003,7 @@ function selectionOutputs(spec: ChartSpec, scaleHints: Record<string, ScaleHints
             ].filter((x) => x != undefined),
           );
           return {
+            fields: [],
             value: value,
             predicate: predicate,
           };

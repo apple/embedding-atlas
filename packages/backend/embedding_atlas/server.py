@@ -29,6 +29,13 @@ def make_server(
 ):
     """Creates a server for hosting Embedding Atlas"""
 
+    if duckdb_uri not in (None, "wasm", "server") and not duckdb_uri.startswith(
+        ("http://", "https://")
+    ):
+        raise ValueError(
+            f"invalid DuckDB uri {duckdb_uri!r}: expected 'wasm', 'server', or an http(s):// URI"
+        )
+
     additional_tables = data_source.additional_tables
 
     app = FastAPI()
@@ -84,20 +91,11 @@ def make_server(
             meta["database"] = {"type": "rest"}
         else:
             # Point to the given uri.
-            if duckdb_uri.startswith("http"):
-                meta["database"] = {
-                    "type": "rest",
-                    "uri": duckdb_uri,
-                    "load": True,
-                }
-            elif duckdb_uri.startswith("ws"):
-                meta["database"] = {
-                    "type": "socket",
-                    "uri": duckdb_uri,
-                    "load": True,
-                }
-            else:
-                raise ValueError("invalid DuckDB uri")
+            meta["database"] = {
+                "type": "rest",
+                "uri": duckdb_uri,
+                "load": True,
+            }
         # MCP
         if mcp:
             meta["mcp"] = {"type": "websocket"}
@@ -145,9 +143,6 @@ def make_server(
                     return Response(
                         buf, headers={"Content-Type": "application/octet-stream"}
                     )
-                elif command == "json":
-                    data = result.df().to_json(orient="records")
-                    return Response(data, headers={"Content-Type": "application/json"})
                 else:
                     raise ValueError(f"Unknown command {command}")
             except Exception as e:

@@ -1,9 +1,9 @@
 // Copyright (c) 2025 Apple Inc. Licensed under MIT License.
 
+import { mountComponent } from "@embedding-atlas/utils/svelte";
 import { imageToDataUrl } from "@embedding-atlas/utils";
 import type { Component } from "svelte";
 import type { Action } from "svelte/action";
-import { createClassComponent } from "svelte/legacy";
 
 import AudioContent from "./AudioContent.svelte";
 import ImageOptions from "./ImageOptions.svelte";
@@ -61,17 +61,12 @@ function classToAction<E, T>(Component: CustomComponentClass<E, T>) {
   };
 }
 
-function svelteComponentToAction(Class: any): Action<any, any> {
+function svelteComponentToAction(component: Component<any>): Action<HTMLElement, any> {
   return (node, props) => {
-    let c: any = createClassComponent({ component: Class, target: node, props: props });
+    let mounted = mountComponent(component, node, props);
     return {
-      update: (props) => {
-        c?.$set(props);
-      },
-      destroy: () => {
-        c.$destroy();
-        c = null;
-      },
+      update: (props) => mounted.update(props),
+      destroy: () => mounted.destroy(),
     };
   };
 }

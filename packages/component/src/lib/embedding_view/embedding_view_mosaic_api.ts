@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Apple Inc. Licensed under MIT License.
 
+import { mountComponent, type MountedComponent } from "@embedding-atlas/utils/svelte";
 import type { Coordinator, Selection } from "@uwdata/mosaic-core";
-import { createClassComponent } from "svelte/legacy";
 
 import Component from "./EmbeddingViewMosaic.svelte";
 
@@ -282,26 +282,17 @@ export interface EmbeddingViewMosaicProps {
 }
 
 export class EmbeddingViewMosaic {
-  private component: any;
-  private currentProps: EmbeddingViewMosaicProps;
+  private component: MountedComponent<EmbeddingViewMosaicProps>;
 
   constructor(target: HTMLElement, props: EmbeddingViewMosaicProps) {
-    this.currentProps = { ...props };
-    this.component = createClassComponent({ component: Component, target: target, props: props });
+    this.component = mountComponent(Component, target, props);
   }
 
   update(props: Partial<EmbeddingViewMosaicProps>) {
-    let updates: Partial<EmbeddingViewMosaicProps> = {};
-    for (let key in props) {
-      if ((props as any)[key] !== (this.currentProps as any)[key]) {
-        (updates as any)[key] = (props as any)[key];
-        (this.currentProps as any)[key] = (props as any)[key];
-      }
-    }
-    this.component.$set(updates);
+    this.component.update(props);
   }
 
   destroy() {
-    this.component.$destroy();
+    this.component.destroy();
   }
 }

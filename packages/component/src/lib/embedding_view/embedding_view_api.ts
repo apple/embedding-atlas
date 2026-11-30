@@ -1,6 +1,6 @@
 // Copyright (c) 2025 Apple Inc. Licensed under MIT License.
 
-import { createClassComponent } from "svelte/legacy";
+import { mountComponent, type MountedComponent } from "@embedding-atlas/utils/svelte";
 
 import Component from "./EmbeddingView.svelte";
 
@@ -205,26 +205,17 @@ export interface EmbeddingViewProps {
 }
 
 export class EmbeddingView {
-  private component: any;
-  private currentProps: EmbeddingViewProps;
+  private component: MountedComponent<EmbeddingViewProps>;
 
   constructor(target: HTMLElement, props: EmbeddingViewProps) {
-    this.currentProps = { ...props };
-    this.component = createClassComponent({ component: Component, target: target, props: props });
+    this.component = mountComponent(Component, target, props);
   }
 
   update(props: Partial<EmbeddingViewProps>) {
-    let updates: Partial<EmbeddingViewProps> = {};
-    for (let key in props) {
-      if ((props as any)[key] !== (this.currentProps as any)[key]) {
-        (updates as any)[key] = (props as any)[key];
-        (this.currentProps as any)[key] = (props as any)[key];
-      }
-    }
-    this.component.$set(updates);
+    this.component.update(props);
   }
 
   destroy() {
-    this.component.$destroy();
+    this.component.destroy();
   }
 }

@@ -15,13 +15,9 @@ beforeAll(async () => {
   vi.stubGlobal("window", {});
   db = await duckdb.createDuckDB(
     {
-      mvp: {
-        mainModule: require.resolve("@duckdb/duckdb-wasm/dist/duckdb-mvp.wasm"),
-        mainWorker: require.resolve("@duckdb/duckdb-wasm/dist/duckdb-node-mvp.worker.cjs"),
-      },
-      eh: {
-        mainModule: require.resolve("@duckdb/duckdb-wasm/dist/duckdb-eh.wasm"),
-        mainWorker: require.resolve("@duckdb/duckdb-wasm/dist/duckdb-node-eh.worker.cjs"),
+      base: {
+        mainModule: require.resolve("@duckdb/duckdb-wasm/dist/duckdb-base.wasm"),
+        mainWorker: require.resolve("@duckdb/duckdb-wasm/dist/duckdb-node-base.worker.cjs"),
       },
     },
     new duckdb.VoidLogger(),

@@ -291,6 +291,7 @@ export class EmbeddingAtlasStore {
         filter.update({
           source: source,
           clients: new Set([client1, client2]),
+          fields: [],
           value: pred,
           predicate: pred,
         });
@@ -310,6 +311,7 @@ export class EmbeddingAtlasStore {
         this.crossFilter.update({
           source: source,
           clients: new Set([client1, client2]),
+          fields: [],
           value: pred,
           predicate: pred,
         });

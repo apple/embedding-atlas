@@ -315,10 +315,8 @@ async function loadEmbeddingModelTransformers(
   }
 
   const embedBatch = async (inputs: EmbeddingInput[]): Promise<EmbeddingsResult> => {
-    if (modality == "image") {
-      inputs = await Promise.all(inputs.map((x: any) => load_image(x.image)));
-    }
-    let output = await extractor(inputs as any, { pooling: "mean" });
+    const modelInputs = modality == "image" ? await Promise.all(inputs.map((x: any) => load_image(x.image))) : inputs;
+    let output = await extractor(modelInputs as any, { pooling: "mean" });
     if (output.dims.length === 3) {
       // Some models emit a [batch, tokens, dim] tensor even with mean pooling
       // requested; collapse the token axis ourselves.

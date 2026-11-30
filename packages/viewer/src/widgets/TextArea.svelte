@@ -13,5 +13,4 @@
   class="form-textarea block w-full h-96 font-mono rounded-md bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 {className ??
     ''}"
   bind:value={value}
-  placeholder={placeholder}
-></textarea>
+  placeholder={placeholder}></textarea>

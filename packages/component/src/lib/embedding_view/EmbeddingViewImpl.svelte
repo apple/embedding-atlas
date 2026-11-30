@@ -354,7 +354,6 @@
   });
 
   function render() {
-    _request = null;
     if (!canvas || !renderer) {
       return;
     }
@@ -365,10 +364,26 @@
     renderer.render();
   }
 
+  // Renders run in an animation frame. After a render the loop stays alive for one more frame: a change made
+  // from another requestAnimationFrame callback (e.g., an animated viewport) then renders in that same frame.
+  // Otherwise its request would only run in the next frame and, coalesced with the following change, the canvas
+  // would render every other frame and lag behind the SVG overlays (labels, highlights) drawn in the same frame.
   let _request: number | null = null;
+  let _needsRender = false;
+  function renderFrame() {
+    _request = null;
+    if (!_needsRender) {
+      return;
+    }
+    _needsRender = false;
+    render();
+    _request = requestAnimationFrame(renderFrame);
+  }
+
   function setNeedsRender() {
+    _needsRender = true;
     if (_request == null) {
-      _request = requestAnimationFrame(render);
+      _request = requestAnimationFrame(renderFrame);
     }
   }
 
@@ -443,6 +458,10 @@
   });
 
   onDestroy(() => {
+    if (_request != null) {
+      cancelAnimationFrame(_request);
+      _request = null;
+    }
     renderer?.destroy();
     renderer = null;
   });

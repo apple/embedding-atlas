@@ -31,7 +31,8 @@ This repository is organized as a monorepo with the following packages:
 - [uv](https://docs.astral.sh/uv/) package manager
 - [Rust](https://www.rust-lang.org/)
 - WebAssembly target: `rustup target add wasm32-unknown-unknown`
-- wasm-bindgen CLI: `cargo install -f wasm-bindgen-cli --version 0.2.121`. The CLI version must match the `wasm-bindgen = "=..."` pin in the root `Cargo.toml`. Update this line when you change the pin.
+
+The wasm-bindgen CLI doesn't need to be installed by hand. The build runs it through `scripts/wasm-bindgen.sh`, which reads the version from `Cargo.lock`. If a `wasm-bindgen` with that version is on your `PATH`, the script uses it. Otherwise it installs the matching version into `target/tools/` the first time it runs.
 
 ## Install and Build
 

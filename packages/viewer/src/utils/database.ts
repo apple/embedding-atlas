@@ -1,6 +1,6 @@
 // Copyright (c) 2025 Apple Inc. Licensed under MIT License.
 
-import { Coordinator, restConnector, socketConnector, wasmConnector, type Selection } from "@uwdata/mosaic-core";
+import { Coordinator, restConnector, wasmConnector, type Selection } from "@uwdata/mosaic-core";
 import * as SQL from "@uwdata/mosaic-sql";
 
 import { isFloatingPointDBType, jsTypeFromDBType, type ColumnDesc, type JSType, type TableDesc } from "./db_types.js";
@@ -13,18 +13,16 @@ export { isFloatingPointDBType, jsTypeFromDBType, type ColumnDesc, type JSType, 
 /** Initialize the database connector for a Mosaic coordinator */
 export async function initializeDatabase(
   coordinator: Coordinator,
-  type: "wasm" | "socket" | "rest",
+  type: "wasm" | "rest",
   uri: string | null | undefined = undefined,
 ) {
-  const db = await createDuckDB();
   if (type == "wasm") {
-    const conn = await wasmConnector({ duckdb: db.duckdb, connection: db.connection });
-    coordinator.databaseConnector(conn);
-  } else if (type == "socket") {
-    const conn = await socketConnector({ uri: uri ?? "" });
+    // Only the in-browser connector needs a DuckDB-WASM instance; rest queries a server.
+    const db = await createDuckDB();
+    const conn = wasmConnector({ duckdb: db.duckdb, connection: db.connection });
     coordinator.databaseConnector(conn);
   } else if (type == "rest") {
-    const conn = await restConnector({ uri: uri ?? "" });
+    const conn = restConnector({ uri: uri ?? "" });
     coordinator.databaseConnector(conn);
   }
 }

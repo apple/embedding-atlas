@@ -30,15 +30,18 @@
     x: SQL.ExprNode,
     y: SQL.ExprNode,
   ): Promise<number> {
+    // Ignore non-finite values: a single NaN / Inf makes STDDEV NaN (DuckDB >= 2.0) or throw (older versions),
+    // which would turn the viewport scale into NaN.
     let { stdX, stdY } = (
       await coordinator.query(
         SQL.Query.from(table).select({
-          stdX: SQL.sql`STDDEV(${x})::FLOAT`,
-          stdY: SQL.sql`STDDEV(${y})::FLOAT`,
+          stdX: SQL.sql`(STDDEV(${x}) FILTER (WHERE isfinite(${x})))::FLOAT`,
+          stdY: SQL.sql`(STDDEV(${y}) FILTER (WHERE isfinite(${y})))::FLOAT`,
         }),
       )
     ).get(0);
-    let scale = 1.0 / (Math.max(stdX, stdY, 1e-3) * 3);
+    let std = Math.max(...[stdX, stdY].filter((v) => v != null && Number.isFinite(v)), 1e-3);
+    let scale = 1.0 / (std * 3);
     return scale;
   }
 
@@ -50,7 +53,7 @@
   import { type EmbeddingViewMosaicProps } from "@embedding-atlas/component";
   import { EmbeddingViewMosaic } from "@embedding-atlas/component/svelte";
   import { deepEquals } from "@embedding-atlas/utils";
-  import { untrack } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import { cubicOut } from "svelte/easing";
 
   import PopupButton from "../../widgets/PopupButton.svelte";
@@ -579,7 +582,7 @@
     return defaultScale * 2;
   }
 
-  // Query the x, y location of a point. Returns null if the ID does not exist.
+  // Query the x, y location of a point. Returns null if the ID does not exist or its location is not finite.
   async function queryPointLocation(identifier: RowID): Promise<{ x: number; y: number } | null> {
     let x = fieldSQL(spec.data.x, dataTable);
     let y = fieldSQL(spec.data.y, dataTable);
@@ -588,7 +591,12 @@
         .select({ x, y })
         .where(SQL.eq(SQL.column(rowId), SQL.literal(identifier))),
     );
-    return (result.get(0) as { x: number; y: number } | null) ?? null;
+    let point = result.get(0) as { x: number; y: number } | undefined;
+    // The point may have no finite location in this view (e.g., NaN / Inf in its x or y field).
+    if (point == null || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
+      return null;
+    }
+    return point;
   }
 
   async function animateToPoint(identifier: RowID): Promise<void> {
@@ -603,8 +611,13 @@
   }
 
   let currentViewportAnimation: number | null;
+  // Set on destroy: animateToPoint awaits queries, so it can try to start an animation after the chart is gone.
+  let destroyed = false;
   let animatingViewport = $state.raw<ViewportState | undefined>(undefined);
   function startViewportAnimation(newState: ViewportState) {
+    if (destroyed) {
+      return;
+    }
     tooltip = null;
     let start = animatingViewport ?? chartState.viewport;
     if (start == null) {
@@ -615,19 +628,22 @@
     }
     animatingViewport = start;
     let duration = 800;
-    let t0 = new Date().getTime();
-    let callback = () => {
-      let t = (new Date().getTime() - t0) / duration;
-      if (t > 1) {
-        t = 1;
-      }
+    let t0 = performance.now();
+    // Use the frame timestamp, so each frame's position matches when it is displayed.
+    let callback = (now: number) => {
+      let t = Math.min(Math.max((now - t0) / duration, 0), 1);
       animatingViewport = interpolateViewport(start, newState, cubicOut(t));
       if (t < 1) {
         currentViewportAnimation = requestAnimationFrame(callback);
       } else {
+        currentViewportAnimation = null;
+        let final = animatingViewport;
         onStateChange((draft) => {
-          draft.viewport = animatingViewport;
+          draft.viewport = final;
         });
+        // Hand the viewport back to the chart state, so later pans and zooms are used (and the next
+        // animation starts from where the user is, not from where this animation ended).
+        animatingViewport = undefined;
       }
     };
     if (currentViewportAnimation) {
@@ -635,6 +651,14 @@
     }
     currentViewportAnimation = requestAnimationFrame(callback);
   }
+
+  onDestroy(() => {
+    destroyed = true;
+    if (currentViewportAnimation) {
+      cancelAnimationFrame(currentViewportAnimation);
+      currentViewportAnimation = null;
+    }
+  });
 
   async function nearestNeighbors(id: any): Promise<{ id: any; distance: number }[]> {
     if (spec.data.neighbors == undefined) {
@@ -693,7 +717,7 @@
           class: CustomTooltip,
           props: {
             context: context,
-            darkMode: $colorScheme,
+            colorScheme: $colorScheme,
             columnStyles: $columnStyles,
             onNearestNeighborSearch: spec.data.neighbors
               ? async (id: any) => {
