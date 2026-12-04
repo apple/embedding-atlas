@@ -1042,7 +1042,7 @@ wheels = [
 
 [[package]]
 name = "embedding-atlas"
-version = "0.26.0"
+version = "0.27.0"
 source = { editable = "packages/backend" }
 dependencies = [
     { name = "accelerate" },
