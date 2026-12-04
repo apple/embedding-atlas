@@ -63,6 +63,7 @@
         onClick={async (item) => {
           chartContext.highlight.set([item.id]);
         }}
+        onSelectResults={() => search.selectResults()}
         onClose={() => search.clear()}
         columnStyles={$columnStyles}
       />
