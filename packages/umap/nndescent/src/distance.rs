@@ -74,10 +74,12 @@ pub fn alternative_cosine(x: &[f32], y: &[f32]) -> f32 {
 /// dot product of near-identical unit vectors slightly above 1.
 pub fn alternative_dot(x: &[f32], y: &[f32]) -> f32 {
     let dot = kernel::dot(x, y);
-    if dot <= 0.0 {
-        FLOAT32_MAX
-    } else {
+    if dot > 0.0 {
         (-dot.log2()).max(0.0)
+    } else if dot == 0.0 && kernel::dot(x, x) == 0.0 && kernel::dot(y, y) == 0.0 {
+        0.0
+    } else  {
+        FLOAT32_MAX
     }
 }
 
