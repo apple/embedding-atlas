@@ -379,6 +379,12 @@ def import_modules(names: list[str]):
     help="Size of points in the embedding view (default: automatically calculated based on density).",
 )
 @click.option(
+    "--category",
+    type=str,
+    default=None,
+    help="Column name to color points by category in the default embedding view.",
+)
+@click.option(
     "--stop-words",
     type=str,
     default=None,
@@ -450,6 +456,7 @@ def main(
     export_metadata: dict | None,
     with_modules: list[str] | None,
     point_size: float | None,
+    category: str | None,
     stop_words: str | None,
     labels: str | None,
     initial_state: dict | None,
@@ -666,6 +673,7 @@ def main(
         image=image,
         features=features,
         point_size=point_size,
+        category=category,
         stop_words=stop_words_resolved,
         labels=labels_resolved,
         initial_state=initial_state,
