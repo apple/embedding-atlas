@@ -216,6 +216,7 @@ export class EmbeddingAtlasStore {
         coordinator: coordinator,
         table: data.table,
         id: data.id,
+        selection: this.crossFilter,
         getCurrentPredicate: () => this.getCurrentPredicate(),
         getColumns: () => get(this.columns),
         neighbors: data.neighbors ?? undefined,
