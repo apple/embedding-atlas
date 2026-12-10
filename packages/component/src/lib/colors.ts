@@ -62,5 +62,7 @@ export function parseColorNormalizedRgb(str: string): { r: number; g: number; b:
   if (!(opacity > 0) || isNaN(r) || isNaN(g) || isNaN(b)) {
     return { r: 0, g: 0, b: 0, a: 0 };
   }
-  return { r: r / 255.0, g: g / 255.0, b: b / 255.0, a: opacity };
+  // Preserve fractional channels while keeping out-of-range CSS colors normalized.
+  let clamp = (value: number) => Math.max(0, Math.min(1, value));
+  return { r: clamp(r / 255.0), g: clamp(g / 255.0), b: clamp(b / 255.0), a: clamp(opacity) };
 }
