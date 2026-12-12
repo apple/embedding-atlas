@@ -103,6 +103,15 @@ export interface UMAPOptions {
    */
   initializeMethod?: "auto" | "spectral" | "tswspectral" | "random" | "recursive" | "pca";
 
+  /**
+   * A caller-supplied initial embedding, flat row-major (`count * outputDim`).
+   * Overrides `initializeMethod`. Coincident rows are jittered, then the layout
+   * is centered and scaled by `initRescale` (or min-max scaled to [0, 10] with
+   * `compatibilityLayout`). `isotropic` and `graphEdge` are similarity
+   * transforms, so the epoch-0 `embedding` is a uniformly scaled, centered copy.
+   */
+  initEmbedding?: Float32Array;
+
   /** How the initial layout is scaled when `compatibilityLayout` is false. Default: "isotropic". */
   initRescale?: "isotropic" | "perAxis" | "graphEdge";
 
