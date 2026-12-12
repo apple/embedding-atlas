@@ -364,6 +364,85 @@ fn repulsion_coefficient(dist_squared: f32, a: f32, b: f32, gamma: f32, scale: f
     grad_coeff * gamma.min(MAX_REPULSION_NORM) * (grad_norm / gamma).tanh() / grad_norm
 }
 
+/// Mantissa bits of the squared distance that index [`RadialTable`] (512 bins
+/// per power of two).
+const RADIAL_TABLE_BITS: u32 = 9;
+const RADIAL_TABLE_BINS: usize = 1 << RADIAL_TABLE_BITS;
+/// Biased f32 exponent of the smallest tabulated squared distance (2^-40).
+const RADIAL_TABLE_MIN_EXPONENT: u32 = 87;
+/// Tabulated powers of two: squared distances in [2^-40, 2^20).
+const RADIAL_TABLE_EXPONENTS: u32 = 60;
+
+/// [`repulsion_coefficient`] tabulated over the squared distance, as in
+/// umap-learn's radial table. The coefficient depends only on the squared
+/// distance once `(a, b, gamma, scale)` are fixed, so each repulsive sample
+/// costs a lookup and a linear interpolation instead of `powf` and `tanh`.
+///
+/// The table is indexed directly by the f32 bit pattern: the exponent selects
+/// a power-of-two row and the top [`RADIAL_TABLE_BITS`] mantissa bits select a
+/// bin, so the bins are uniform in relative distance. Squared distances
+/// outside the tabulated range fall back to the exact formula.
+#[derive(Clone, Debug)]
+pub(crate) struct RadialTable {
+    key: (f32, f32, f32, f32),
+    values: Vec<f32>,
+}
+
+impl RadialTable {
+    /// Build the table for `(a, b, gamma, scale)`, or `None` for parameters
+    /// where the curve is not smooth enough to interpolate (same eligibility
+    /// as umap-learn).
+    pub(crate) fn new(a: f32, b: f32, gamma: f32, scale: f32) -> Option<Self> {
+        let in_range = |v: f32, lo: f32, hi: f32| v.is_finite() && (lo..=hi).contains(&v);
+        if !(in_range(a, 1e-8, 1e8)
+            && in_range(b, 0.5, 1.5)
+            && in_range(gamma, 1e-8, 1e8)
+            && in_range(scale, 1e-8, 1e8))
+        {
+            return None;
+        }
+        let (a64, b64, g64, s64) = (a as f64, b as f64, gamma as f64, scale as f64);
+        let max_norm = g64.min(MAX_REPULSION_NORM as f64);
+        let mut values =
+            Vec::with_capacity(RADIAL_TABLE_EXPONENTS as usize * (RADIAL_TABLE_BINS + 1));
+        for row in 0..RADIAL_TABLE_EXPONENTS {
+            let power = 2.0f64.powi(row as i32 + RADIAL_TABLE_MIN_EXPONENT as i32 - 127);
+            for k in 0..=RADIAL_TABLE_BINS {
+                let t = power * (1.0 + k as f64 / RADIAL_TABLE_BINS as f64);
+                let r = t.sqrt();
+                let c = s64 * 2.0 * g64 * b64 / ((0.001 + t) * (1.0 + a64 * t.powf(b64)));
+                values.push((max_norm * (c * r / g64).tanh() / r) as f32);
+            }
+        }
+        Some(RadialTable {
+            key: (a, b, gamma, scale),
+            values,
+        })
+    }
+
+    fn matches(&self, a: f32, b: f32, gamma: f32, scale: f32) -> bool {
+        self.key == (a, b, gamma, scale)
+    }
+
+    /// Interpolated coefficient for `dist_squared > 0`, or `None` outside the
+    /// tabulated range (including subnormals, infinities and NaN).
+    #[inline]
+    fn lookup(&self, dist_squared: f32) -> Option<f32> {
+        let bits = dist_squared.to_bits();
+        let row = ((bits >> 23) & 0xff).wrapping_sub(RADIAL_TABLE_MIN_EXPONENT);
+        if row >= RADIAL_TABLE_EXPONENTS {
+            return None;
+        }
+        const SHIFT: u32 = 23 - RADIAL_TABLE_BITS;
+        let mantissa = bits & 0x7f_ffff;
+        let bin = (mantissa >> SHIFT) as usize;
+        let frac = (mantissa & ((1 << SHIFT) - 1)) as f32 * (1.0 / (1u32 << SHIFT) as f32);
+        let offset = row as usize * (RADIAL_TABLE_BINS + 1) + bin;
+        let pair = &self.values[offset..offset + 2];
+        Some(pair[0] + frac * (pair[1] - pair[0]))
+    }
+}
+
 /// Bias corrections `(1 - β1^(n+1), 1 - β2^(n+1))` of Adam step `n` (counted
 /// from the last moment reset).
 pub(crate) fn adam_bias_corrections(step: usize) -> (f32, f32) {
@@ -761,6 +840,8 @@ struct EpochContext<'a> {
     selection_range: usize,
     small: bool,
     exclude_graph_neighbors: bool,
+    /// Tabulated repulsion for this epoch's `(a, b, gamma, scale)`, if eligible.
+    radial_table: Option<&'a RadialTable>,
 }
 
 impl EpochContext<'_> {
@@ -787,8 +868,14 @@ impl EpochContext<'_> {
     }
 
     fn repel(&self, current: &[f32], other: &[f32], scale: f32, update: &mut [f32]) {
-        let coefficient =
-            repulsion_coefficient(rdist(current, other), self.a, self.b, self.gamma, scale);
+        let dist_squared = rdist(current, other);
+        let tabulated = match self.radial_table {
+            Some(table) if dist_squared > 0.0 => table.lookup(dist_squared),
+            _ => None,
+        };
+        let coefficient = tabulated.unwrap_or_else(|| {
+            repulsion_coefficient(dist_squared, self.a, self.b, self.gamma, scale)
+        });
         Self::add_scaled_difference(self.repulsion_factor * coefficient, current, other, update);
     }
 
@@ -885,6 +972,8 @@ pub struct ModernLayout {
     adam_steps: usize,
     ordering: NegativeOrdering,
     epoch: usize,
+    /// Cached [`RadialTable`]; rebuilt when `(a, b, gamma, scale)` change.
+    radial_table: Option<RadialTable>,
 }
 
 impl ModernLayout {
@@ -932,6 +1021,7 @@ impl ModernLayout {
             adam_v: Vec::new(),
             adam_steps: 0,
             epoch: start_epoch,
+            radial_table: None,
         };
         layout.restart(start_epoch);
         layout
@@ -1127,6 +1217,17 @@ impl ModernLayout {
             1.0
         };
         let selection_range = effective_selection_range(&self.params, self.n_vertices);
+        let negative_scale = self.ordering.negative_scale(&self.params, self.n_vertices);
+        // Small layouts repel with scale 1 (see `repel_small`).
+        let repulsion_scale = if small { 1.0 } else { negative_scale };
+        let (a, b, gamma) = (self.params.a, self.params.b, self.params.gamma);
+        if !self
+            .radial_table
+            .as_ref()
+            .is_some_and(|t| t.matches(a, b, gamma, repulsion_scale))
+        {
+            self.radial_table = RadialTable::new(a, b, gamma, repulsion_scale);
+        }
         let context = EpochContext {
             embedding,
             dim: self.dim,
@@ -1145,10 +1246,11 @@ impl ModernLayout {
             gamma: self.params.gamma,
             attraction_factor: small_scale * momentum_alpha,
             repulsion_factor: momentum_alpha,
-            negative_scale: self.ordering.negative_scale(&self.params, self.n_vertices),
+            negative_scale,
             selection_range,
             small,
             exclude_graph_neighbors: self.params.exclude_graph_neighbors,
+            radial_table: self.radial_table.as_ref(),
         };
         let dim = self.dim.max(1);
         split_rows(&mut self.edge_schedule, &self.indptr)
@@ -1197,6 +1299,38 @@ impl ModernLayout {
 pub(crate) mod tests {
     use super::*;
     use crate::graph::fuzzy_simplicial_set;
+
+    #[test]
+    fn radial_table_matches_repulsion_coefficient() {
+        for (a, b) in [(1.577f32, 0.8951f32), (1.929, 0.7915), (0.583, 1.334)] {
+            for (gamma, scale) in [(1.0f32, 1.0f32), (1.0, 0.3), (8.0, 1.0), (32.0, 0.05)] {
+                let table = RadialTable::new(a, b, gamma, scale).unwrap();
+                // Log-spaced squared distances over the whole tabulated range.
+                let mut t = 2f32.powi(-40);
+                while t < 2f32.powi(20) {
+                    let exact = repulsion_coefficient(t, a, b, gamma, scale);
+                    let got = table.lookup(t).unwrap();
+                    assert!(
+                        ((got - exact) / exact).abs() < 1e-5,
+                        "a={a} b={b} gamma={gamma} scale={scale} t={t}: {got} vs {exact}"
+                    );
+                    t *= 1.0007;
+                }
+                for outside in [
+                    2f32.powi(-41),
+                    2f32.powi(20),
+                    f32::INFINITY,
+                    f32::NAN,
+                    1e-45,
+                ] {
+                    assert!(table.lookup(outside).is_none(), "t={outside}");
+                }
+            }
+        }
+        assert!(RadialTable::new(1.577, 0.4, 1.0, 1.0).is_none());
+        assert!(RadialTable::new(1.577, 0.8951, 0.0, 1.0).is_none());
+        assert!(RadialTable::new(1.577, 0.8951, 1.0, f32::NAN).is_none());
+    }
 
     fn optimize(embedding: &mut Array2<f32>, graph: &CsrMatrix, params: &ModernLayoutParams) {
         ModernLayout::new(graph, embedding.ncols(), params.clone()).run(embedding);
