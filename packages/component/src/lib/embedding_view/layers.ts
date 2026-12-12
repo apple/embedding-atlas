@@ -19,6 +19,10 @@ export interface ResolvedSource {
   x: Float32Array<ArrayBuffer>;
   y: Float32Array<ArrayBuffer>;
   category: Uint8Array<ArrayBuffer> | null;
+  /** The points to draw (a bitset over the points, see `RendererSource.mask`), or null to draw all of them. */
+  mask: Uint32Array | null;
+  /** The number of points drawn (matching the mask). */
+  count: number;
   categoryCount: number;
   /** Total number of points (before filtering), used to estimate density. */
   totalCount: number | null;
@@ -84,7 +88,12 @@ export interface AutoLabels {
   /** Load the data (only called if the labels are not in the persistent cache). */
   loadSnapshot: () => Promise<LabelSnapshot>;
   /** The labels of the clusters (rectangles in data coordinates) of a snapshot. */
-  queryClusterLabels: (clusters: Rectangle[][], snapshot: LabelSnapshot) => Promise<(LabelContent | null)[]>;
+  /** `signal` is aborted when the generation is cancelled (e.g., to stop querying the data). */
+  queryClusterLabels: (
+    clusters: Rectangle[][],
+    snapshot: LabelSnapshot,
+    signal?: AbortSignal,
+  ) => Promise<(LabelContent | null)[]>;
 }
 
 export interface ResolvedLabelsLayer {

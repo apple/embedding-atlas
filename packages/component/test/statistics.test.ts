@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { approximateDensity2D, approximateDensity2DByCategory } from "../src/lib/embedding_view/statistics.js";
+import { approximateDensity2D, approximateDensity2DByCategory, median } from "../src/lib/embedding_view/statistics.js";
 
 /** A straightforward implementation, for comparison. */
 function naiveByCategory(x: Float32Array, y: Float32Array, c: Uint8Array, binWidth: number, xs: number, ys: number) {
@@ -46,5 +46,63 @@ describe("approximateDensity2DByCategory", () => {
     let before = approximateDensity2D(x, y, 0.05, 0, 0);
     approximateDensity2DByCategory(x, y, c, 5, 0.05, 0, 0);
     expect(approximateDensity2D(x, y, 0.05, 0, 0)).toBe(before);
+  });
+});
+
+/** The element at index floor(n / 2) of the sorted non-NaN values (0 if none). */
+function referenceMedian(values: Float32Array): number {
+  let sorted = Array.from(values).filter((v) => !Number.isNaN(v));
+  if (sorted.length == 0) {
+    return 0;
+  }
+  sorted.sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)];
+}
+
+describe("median", () => {
+  let random = (seed: number) => () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  test("matches sorting", () => {
+    let r = random(1);
+    let cases: Float32Array[] = [
+      new Float32Array([]),
+      new Float32Array([3]),
+      new Float32Array([2, 1]),
+      new Float32Array([5, 1, 4, 2, 3]),
+      new Float32Array([-0, 0, -0, 0]),
+      new Float32Array([7, 7, 7, 7, 7, 7]),
+      new Float32Array([-Infinity, 1, Infinity, -2, 3]),
+      new Float32Array([NaN, NaN]),
+      new Float32Array([NaN, 2, NaN, -1, 5, NaN]),
+      new Float32Array([1e-30, -1e-30, 1e30, -1e30, 0]),
+    ];
+    for (let n of [10, 101, 1000, 4096, 100001]) {
+      cases.push(Float32Array.from({ length: n }, () => (r() - 0.5) * 100));
+      cases.push(Float32Array.from({ length: n }, () => -r() * 1e6 - 1));
+      cases.push(Float32Array.from({ length: n }, () => Math.floor(r() * 5) - 2)); // many duplicates
+      cases.push(Float32Array.from({ length: n }, () => 1000 + r() * 1e-3)); // one high-bits bucket
+    }
+    // NaNs with the sign bit set (their keys sort first), with and without infinities (the path with a NaN test per
+    // value).
+    let withNegativeNaNs = Float32Array.from({ length: 1001 }, () => r() * 4 - 2);
+    let ints = new Int32Array(withNegativeNaNs.buffer);
+    for (let i = 0; i < ints.length; i += 7) {
+      ints[i] = i % 2 == 0 ? 0xffc00000 | i : 0x7fc00000 | i;
+    }
+    cases.push(withNegativeNaNs);
+    cases.push(Float32Array.from([...withNegativeNaNs, -Infinity, -Infinity]));
+    cases.push(Float32Array.from([...withNegativeNaNs, Infinity]));
+    cases.push(new Float32Array([-Infinity, -Infinity, -Infinity]));
+    cases.push(new Float32Array([Infinity, NaN]));
+    // A view with an offset into a larger buffer.
+    let big = Float32Array.from({ length: 1000 }, () => r() * 10 - 5);
+    cases.push(big.subarray(13, 913));
+    for (let values of cases) {
+      let expected = referenceMedian(values);
+      let actual = median(values);
+      expect(Object.is(actual, expected) || actual == expected).toBe(true);
+    }
   });
 });

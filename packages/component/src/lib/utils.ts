@@ -157,16 +157,10 @@ export class XYBinning {
     let yMax = Number.NEGATIVE_INFINITY;
     for (let region of regions) {
       for (let rect of region) {
-        if (rect.xMin < xMin) {
-          xMin = rect.xMin;
-        } else if (rect.xMax > xMax) {
-          xMax = rect.xMax;
-        }
-        if (rect.yMin < yMin) {
-          yMin = rect.yMin;
-        } else if (rect.yMax > yMax) {
-          yMax = rect.yMax;
-        }
+        xMin = Math.min(xMin, rect.xMin);
+        xMax = Math.max(xMax, rect.xMax);
+        yMin = Math.min(yMin, rect.yMin);
+        yMax = Math.max(yMax, rect.yMax);
       }
     }
     if (xMin < xMax && yMin < yMax) {

@@ -61,7 +61,14 @@ export function categoryCountOf(category: Uint8Array | null | undefined): number
   }
   let cached = categoryCountCache.get(category);
   if (cached == null) {
-    cached = category.reduce((a, b) => Math.max(a, b), 0) + 1;
+    let max = 0;
+    for (let i = 0; i < category.length; i++) {
+      let c = category[i];
+      if (c > max) {
+        max = c;
+      }
+    }
+    cached = max + 1;
     categoryCountCache.set(category, cached);
   }
   return cached;

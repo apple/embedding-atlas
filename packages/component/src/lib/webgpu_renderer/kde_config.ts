@@ -1,20 +1,19 @@
 // Copyright (c) 2025 Apple Inc. Licensed under MIT License.
 
-import { dericheConfig } from "fast-kde/src/deriche.js";
-
 import type { Vector4 } from "../matrix.js";
 
-export interface KDEConfig {
-  kde_causal: Vector4;
-  kde_anticausal: Vector4;
-  kde_a: Vector4;
-}
+/** The max kernel radius (MAX_KDE_RADIUS in program.wgsl). */
+const MAX_RADIUS = 255;
 
-export function kdeConfig(sigma: number): KDEConfig {
-  let config = dericheConfig(sigma);
-  return {
-    kde_causal: [config.b_causal[0], config.b_causal[1], config.b_causal[2], config.b_causal[3]],
-    kde_anticausal: [config.b_anticausal[1], config.b_anticausal[2], config.b_anticausal[3], config.b_anticausal[4]],
-    kde_a: [config.a[1], config.a[2], config.a[3], config.a[4]],
-  };
+/** The gaussian kernel with standard deviation `sigma` (in density cells), truncated at 4 sigma (or MAX_RADIUS cells
+ *  for very large sigmas): (sigma, radius, normalization, 0), see `kde` in program.wgsl (its `w` is set by the
+ *  renderer: nearest-cell accumulation). */
+export function kdeConfig(sigma: number): Vector4 {
+  sigma = Math.max(sigma, 1e-3);
+  let radius = Math.min(Math.ceil(sigma * 4), MAX_RADIUS);
+  let sum = 0;
+  for (let k = -radius; k <= radius; k++) {
+    sum += Math.exp(-(k * k) / (2 * sigma * sigma));
+  }
+  return [sigma, radius, 1 / sum, 0];
 }

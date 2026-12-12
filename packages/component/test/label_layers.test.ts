@@ -24,11 +24,11 @@ function layer(key: string, a: AutoLabels | null, labels: any[] | null = null): 
 
 /** Generations that resolve when the test says so. */
 function setup() {
-  let calls: { requestKey: string; resolve: (labels: LayerLabels) => void }[] = [];
+  let calls: { requestKey: string; signal: AbortSignal; resolve: (labels: LayerLabels) => void }[] = [];
   let changes = 0;
   let generating: number[] = [];
   let layers = new LabelLayers({
-    generate: (a) => new Promise((resolve) => calls.push({ requestKey: a.requestKey, resolve })),
+    generate: (a, signal) => new Promise((resolve) => calls.push({ requestKey: a.requestKey, signal, resolve })),
     onChange: () => (changes += 1),
     onGenerating: (n) => generating.push(n),
     debounce: 300,
@@ -90,6 +90,17 @@ describe("LabelLayers", () => {
     t.layers.sync([layer("a", auto("r2", "q2"))]);
     expect(t.shown()).toBe(null);
     expect(t.calls.length).toBe(2);
+  });
+
+  test("superseded and removed generations are aborted", async () => {
+    let t = setup();
+    t.layers.sync([layer("a", auto("r1", "q1"))]);
+    expect(t.calls[0].signal.aborted).toBe(false);
+    t.layers.sync([layer("a", auto("r2", "q2"))]);
+    expect(t.calls[0].signal.aborted).toBe(true);
+    expect(t.calls[1].signal.aborted).toBe(false);
+    t.layers.sync([]);
+    expect(t.calls[1].signal.aborted).toBe(true);
   });
 
   test("results of superseded requests are dropped", async () => {

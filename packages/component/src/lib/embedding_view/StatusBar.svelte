@@ -9,6 +9,7 @@
     resolvedTheme: ThemeConfig;
     statusMessage: string | null;
     pointCount: number;
+    pixelRatio: number;
     distancePerPoint: number;
 
     selectionMode: "marquee" | "lasso" | "none";
@@ -19,6 +20,7 @@
     resolvedTheme,
     statusMessage = null,
     pointCount,
+    pixelRatio,
     distancePerPoint,
     selectionMode,
     onSelectionMode,
@@ -90,7 +92,12 @@
       onClick={() => onSelectionMode(selectionMode == "lasso" ? "none" : "lasso")}
     />
     <div style="border-right: 1px solid currentColor; margin: 4px 2px; opacity: 0.3; width: 0; height: 10px"></div>
-    <MapScaleLegend distancePerPoint={distancePerPoint} />
+    <MapScaleLegend
+      distancePerPoint={distancePerPoint}
+      pixelRatio={pixelRatio}
+      color={resolvedTheme.statusBarTextColor}
+      fontFamily={resolvedTheme.fontFamily}
+    />
     <div style="border-right: 1px solid currentColor; margin: 4px 2px; opacity: 0.3; width: 0; height: 10px"></div>
     <span>{pointCount.toLocaleString()} points</span>
   </div>

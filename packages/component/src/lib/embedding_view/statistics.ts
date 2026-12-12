@@ -1,23 +1,107 @@
 // Copyright (c) 2025 Apple Inc. Licensed under MIT License.
 
-import quickselect from "quickselect";
+// The histogram of `median` (radix select), allocated on first use.
+let medianHistogram: Uint32Array | null = null;
 
-// Reusable scratch buffer for `median`, so repeated/streaming calls don't
-// allocate (and GC) a full copy of the input on every call.
-let medianScratch = new Float32Array(0);
+// The buckets of the high 16 bits of the keys (see `median`) that hold NaNs: negative NaNs are in 0x0000-0x007f and
+// positive NaNs in 0xff80-0xffff. Only the edge buckets 0x007f and 0xff80 also hold other values (-Infinity and
+// Infinity).
+const LOW_NAN_END = 0x007f;
+const HIGH_NAN_START = 0xff80;
 
+/** The median of the values: the element at index `floor(n / 2)` of the sorted values, ignoring NaNs (0 if there are
+ *  none). Exact, without copying the values: a radix select over the floats' bits, as order-preserving keys, in two
+ *  passes (the high 16 bits, then the low 16 bits of the keys in the median's bucket). */
 export function median(values: Float32Array): number {
-  let n = values.length;
-  if (n === 0) {
+  let ints = new Int32Array(values.buffer, values.byteOffset, values.length);
+  let histogram = (medianHistogram ??= new Uint32Array(65536));
+  // Pass 1: the high 16 bits of the keys. The key flips all the bits of negative values, and the sign bit of others.
+  histogram.fill(0);
+  for (let i = 0; i < ints.length; i++) {
+    let s = ints[i];
+    histogram[(s ^ ((s >> 31) | 0x80000000)) >>> 16]++;
+  }
+  if (histogram[LOW_NAN_END] != 0 || histogram[HIGH_NAN_START] != 0) {
+    // Infinities (or NaNs in the edge buckets): the NaNs must be told apart from the other values.
+    return medianSkippingNaNs(ints, histogram);
+  }
+  let lowNaNs = 0;
+  for (let b = 0; b < LOW_NAN_END; b++) {
+    lowNaNs += histogram[b];
+  }
+  let highNaNs = 0;
+  for (let b = HIGH_NAN_START + 1; b < 65536; b++) {
+    highNaNs += histogram[b];
+  }
+  let n = ints.length - lowNaNs - highNaNs;
+  if (n == 0) {
     return 0;
   }
-  if (medianScratch.length < n) {
-    medianScratch = new Float32Array(n);
+  // The index of the median among all the keys (the negative NaNs sort first).
+  let k = lowNaNs + Math.floor(n / 2);
+  let high = 0;
+  while (k >= histogram[high]) {
+    k -= histogram[high];
+    high++;
   }
-  medianScratch.set(values);
-  let middleIndex = Math.floor(n / 2);
-  quickselect(medianScratch as any, middleIndex, 0, n - 1);
-  return medianScratch[middleIndex];
+  // Pass 2: the low 16 bits of the keys in the median's bucket (which has no NaNs).
+  histogram.fill(0);
+  for (let i = 0; i < ints.length; i++) {
+    let s = ints[i];
+    let key = s ^ ((s >> 31) | 0x80000000);
+    if (key >>> 16 == high) {
+      histogram[key & 0xffff]++;
+    }
+  }
+  return medianFromBucket(high, k, histogram);
+}
+
+/** `median` with a NaN test per value (when the edge buckets are used). */
+function medianSkippingNaNs(ints: Int32Array, histogram: Uint32Array): number {
+  histogram.fill(0);
+  let n = 0;
+  for (let i = 0; i < ints.length; i++) {
+    let s = ints[i];
+    if ((s & 0x7fffffff) > 0x7f800000) {
+      continue; // NaN
+    }
+    histogram[(s ^ ((s >> 31) | 0x80000000)) >>> 16]++;
+    n++;
+  }
+  if (n == 0) {
+    return 0;
+  }
+  let k = Math.floor(n / 2);
+  let high = 0;
+  while (k >= histogram[high]) {
+    k -= histogram[high];
+    high++;
+  }
+  histogram.fill(0);
+  for (let i = 0; i < ints.length; i++) {
+    let s = ints[i];
+    if ((s & 0x7fffffff) > 0x7f800000) {
+      continue;
+    }
+    let key = s ^ ((s >> 31) | 0x80000000);
+    if (key >>> 16 == high) {
+      histogram[key & 0xffff]++;
+    }
+  }
+  return medianFromBucket(high, k, histogram);
+}
+
+/** The value of the `k`-th key of the bucket `high`, from the histogram of the low 16 bits of its keys. */
+function medianFromBucket(high: number, k: number, histogram: Uint32Array): number {
+  let low = 0;
+  while (k >= histogram[low]) {
+    k -= histogram[low];
+    low++;
+  }
+  let key = (high << 16) | low;
+  // Invert the key: keys with the sign bit set are of non-negative values.
+  let s = key < 0 ? key & 0x7fffffff : ~key;
+  return new Float32Array(new Int32Array([s]).buffer)[0];
 }
 
 export function mean(values: Float32Array): number {
