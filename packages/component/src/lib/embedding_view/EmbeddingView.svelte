@@ -72,6 +72,8 @@
       x: data.x,
       y: data.y,
       category: data.category ?? null,
+      mask: null,
+      count: properties.count,
       categoryCount: properties.categoryCount,
       totalCount: properties.count,
       maxDensity: properties.maxDensity,

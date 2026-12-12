@@ -3,7 +3,7 @@
 import type { Dataflow, DataflowNode } from "@embedding-atlas/utils";
 
 import type { BindGroups } from "./bind_groups.js";
-import type { AuxiliaryResources, DataBuffers } from "./renderer.js";
+import type { DataBuffers, DensityBuffers } from "./renderer.js";
 
 const WORKGROUP_SIZE_X = 64;
 const WORKGROUP_MAX_COUNT_X = 64;
@@ -14,7 +14,7 @@ export function makeAccumulateCommand(
   module: DataflowNode<GPUShaderModule>,
   bindGroups: BindGroups,
   dataBuffers: DataBuffers,
-  auxiliaryResources: AuxiliaryResources,
+  densityBuffers: DensityBuffers,
 ): DataflowNode<(encoder: GPUCommandEncoder) => void> {
   let pipeline = df.derive([device, module, bindGroups.layouts], (device, module, layouts) =>
     device.createComputePipeline({
@@ -23,14 +23,7 @@ export function makeAccumulateCommand(
     }),
   );
   return df.derive(
-    [
-      pipeline,
-      bindGroups.group0,
-      bindGroups.group1,
-      bindGroups.group2A,
-      auxiliaryResources.countBuffer,
-      dataBuffers.count,
-    ],
+    [pipeline, bindGroups.group0, bindGroups.group1, bindGroups.group2A, densityBuffers.countBuffer, dataBuffers.count],
     (pipeline, group0, group1, group2A, countBuffer, count) => (encoder) => {
       encoder.clearBuffer(countBuffer);
       if (count == 0) {

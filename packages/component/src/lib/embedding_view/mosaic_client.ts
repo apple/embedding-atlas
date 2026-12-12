@@ -159,12 +159,14 @@ export class DataPointQuery {
     unitDistance: number,
   ): Promise<DataPoint | null> {
     let rMax = unitDistance * 12;
+    if (!(rMax > 0)) {
+      return null;
+    }
     let { x, y } = this.source;
 
-    for (let r of [this.lastDistance, rMax]) {
-      if (r == 0 || r > rMax) {
-        continue;
-      }
+    // Search around the last hit's distance first (if it's smaller), then the full radius.
+    let radii = this.lastDistance > 0 && this.lastDistance < rMax ? [this.lastDistance, rMax] : [rMax];
+    for (let r of radii) {
       let q = SQL.Query.from(this.source.table).select(this.selectParams);
       q = q.where(SQL.isBetween(fieldExpr(x), [px - r, px + r]));
       q = q.where(SQL.isBetween(fieldExpr(y), [py - r, py + r]));
@@ -179,6 +181,8 @@ export class DataPointQuery {
         return this._convertToDataPoint(point);
       }
     }
+    // Nothing nearby: the next query searches the full radius only (instead of the last radius first, then again).
+    this.lastDistance = 0;
     return null;
   }
 

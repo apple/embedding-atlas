@@ -22,6 +22,8 @@ interface LayerState {
   timer: ReturnType<typeof setTimeout> | null;
   /** Identifies the current generation; results of other generations are dropped. */
   token: object | null;
+  /** Aborts the current generation. */
+  controller: AbortController | null;
   /** The latest automatic labels request of the layer (for retrying a failed generation). */
   auto: AutoLabels | null;
   /** Whether the current request was retried after failing. */
@@ -30,7 +32,8 @@ interface LayerState {
 
 export interface LabelLayersOptions {
   /** Generate the automatic labels of a request. */
-  generate: (auto: AutoLabels) => Promise<LayerLabels>;
+  /** Generate the labels. `signal` is aborted when the generation is cancelled (its result is dropped anyway). */
+  generate: (auto: AutoLabels, signal: AbortSignal) => Promise<LayerLabels>;
   /** Called when the labels of any layer change (or the layers change). */
   onChange: () => void;
   /** Called when the number of running generations changes. */
@@ -90,6 +93,7 @@ export class LabelLayers {
           result: null,
           timer: null,
           token: null,
+          controller: null,
           auto: null,
           retried: false,
         };
@@ -193,15 +197,18 @@ export class LabelLayers {
 
   private start(key: string, state: LayerState, auto: AutoLabels) {
     let token = {};
+    let controller = new AbortController();
     state.token = token;
+    state.controller = controller;
     this.setGenerating(this.generating + 1);
     this.options
-      .generate(auto)
+      .generate(auto, controller.signal)
       .then((result) => {
         if (state.token !== token || this.states.get(key) !== state) {
           return;
         }
         state.token = null;
+        state.controller = null;
         state.result = result;
         this.options.onChange();
       })
@@ -211,6 +218,7 @@ export class LabelLayers {
           return;
         }
         state.token = null;
+        state.controller = null;
         this.options.onError?.(error);
         // Retry once after a delay (e.g., after a transient error). If it fails again, the labels are generated again
         // when the request changes (retrying on every sync would repeat a failing query, e.g., while brushing).
@@ -236,6 +244,8 @@ export class LabelLayers {
       state.timer = null;
     }
     state.token = null;
+    state.controller?.abort();
+    state.controller = null;
   }
 
   private setGenerating(count: number) {

@@ -53,7 +53,7 @@ export async function requestWebGPUDevice(requiredFeatures: GPUFeatureName[] = [
   return null;
 }
 
-function correctedBufferSize(size: number): number {
+export function correctedBufferSize(size: number): number {
   if (size == 0) {
     size = 4;
   }
@@ -80,8 +80,11 @@ export function gpuBuffer(
     }
     state.buffer = device.createBuffer({ size: correctedBufferSize(byteSize), usage: usage });
     state.byteSize = byteSize;
+    state.usage = usage;
     state.destroy = () => {
+      // Forget the buffer, so that the next call creates one (instead of returning the destroyed buffer).
       state.buffer?.destroy();
+      state.buffer = undefined;
     };
   }
   return state.buffer;
@@ -149,9 +152,24 @@ export function gpuTexture(
       state.texture.destroy();
     }
     state.texture = device.createTexture({ size: [width, height], format: format, usage: usage });
+    state.width = width;
+    state.height = height;
+    state.format = format;
+    state.usage = usage;
     state.destroy = () => {
       state.texture?.destroy();
+      state.texture = undefined;
     };
   }
   return state.texture;
+}
+
+/** The threads per row of `dispatch2D` (256 workgroups of 256 threads): a thread's index is `id.y * 65536 + id.x`. */
+export const DISPATCH_2D_STRIDE = 65536;
+
+/** The workgroups of a dispatch of `count` threads in workgroups of 256 (at least one workgroup): one row of up to 256
+ *  workgroups, or rows of 256 (see `DISPATCH_2D_STRIDE`). */
+export function dispatch2D(count: number): [number, number] {
+  let workgroups = Math.ceil(count / 256);
+  return workgroups <= 256 ? [Math.max(1, workgroups), 1] : [256, Math.ceil(count / DISPATCH_2D_STRIDE)];
 }

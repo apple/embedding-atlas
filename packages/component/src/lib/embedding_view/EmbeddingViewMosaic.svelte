@@ -565,7 +565,8 @@
   const maskedArrays = new MaskedArrays();
   const emptyFloat32Array = new Float32Array();
 
-  /** The data of a source: its columns with its filter applied (empty until they're loaded). */
+  /** The data of a source: its columns, and the mask of its filter (applied on the GPU, so a filter change doesn't
+   *  upload the points again). Empty until they're loaded. */
   function resolvedSource(key: string, d: SourceDescriptor): ResolvedSource {
     let columns = columnSets[columnSetKey(d)];
     let mask = d.filter != null ? masks[maskKey(d.table, d.key, d.filter)] : null;
@@ -575,6 +576,8 @@
         x: emptyFloat32Array,
         y: emptyFloat32Array,
         category: null,
+        mask: null,
+        count: 0,
         categoryCount: 1,
         totalCount: null,
         maxDensity: null,
@@ -582,11 +585,14 @@
     }
     // Stats of the unfiltered data (so the zoom-dependent opacity and point size don't change with the filter).
     let stats = dataStats(columns.x, columns.y, columns.category);
+    let bits = mask?.bits ?? null;
     return {
       key,
-      x: maskedArrays.get(columns.x, mask),
-      y: maskedArrays.get(columns.y, mask),
-      category: columns.category != null ? maskedArrays.get(columns.category, mask) : null,
+      x: columns.x,
+      y: columns.y,
+      category: columns.category ?? null,
+      mask: bits,
+      count: bits != null ? (mask!.count ?? columns.x.length) : columns.x.length,
       categoryCount: stats.categoryCount,
       totalCount: stats.count,
       maxDensity: stats.maxDensity,
@@ -724,10 +730,10 @@
         let viewport = dataStats(xs, ys, null).defaultViewportState;
         return { x: maskedArrays.get(xs, mask), y: maskedArrays.get(ys, mask), viewport };
       },
-      queryClusterLabels: (clusters, snapshot) =>
+      queryClusterLabels: (clusters, snapshot, signal) =>
         c.image != null && c.importance != null
           ? queryClusterImageLabels(currentStore, c, mask, clusters)
-          : queryClusterTextLabels(currentStore, c, mask, stopWords, clusters, snapshot),
+          : queryClusterTextLabels(currentStore, c, mask, stopWords, clusters, snapshot, signal),
     };
   }
 
@@ -807,7 +813,8 @@
   });
 
   function updateTooltip(value: DataPoint | null) {
-    if (deepEquals(tooltip, value)) {
+    // (Compared with the shown tooltip, not the prop: without a controlled `tooltip`, the prop stays null.)
+    if (deepEquals(effectiveTooltip, value)) {
       return;
     }
     effectiveTooltip = value;
@@ -848,7 +855,8 @@
   });
 
   function updateSelection(value: DataPoint[] | null) {
-    if (deepEquals(selection, value)) {
+    // (Compared with the shown selection, not the prop: without a controlled `selection`, the prop stays null.)
+    if (deepEquals(effectiveSelection, value)) {
       return;
     }
     effectiveSelection = value;
@@ -956,6 +964,7 @@
     stopWords: string[] | null,
     clusters: Rectangle[][],
     snapshot: LabelSnapshot,
+    signal?: AbortSignal,
   ): Promise<(LabelContent | null)[]> {
     if (c.text == null) {
       return clusters.map(() => null);
@@ -967,6 +976,8 @@
     let lastAdd: Promise<unknown> | null = null;
     try {
       for (let chunk of index.chunks(50000)) {
+        // Stop scanning the text of a cancelled generation.
+        signal?.throwIfAborted();
         if (!maskHasAny(mask, chunk.start, chunk.end)) {
           continue;
         }
@@ -1101,7 +1112,7 @@
   theme={theme}
   config={config}
   layers={resolvedLayers}
-  pointCount={mainSource.x.length}
+  pointCount={mainSource.count}
   categoryCount={mainSource.categoryCount}
   categoryColors={mainColors}
   defaultViewportState={defaultViewportState}

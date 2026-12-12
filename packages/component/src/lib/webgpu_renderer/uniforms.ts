@@ -22,9 +22,7 @@ export interface Uniforms {
   contours_alpha: number;
   matrix: Matrix3;
   view_xy_scaler: Vector2;
-  kde_causal: Vector4;
-  kde_anticausal: Vector4;
-  kde_a: Vector4;
+  kde: Vector4;
   background_color: Vector4;
   category_colors: { r: number; g: number; b: number; a: number }[];
 }
@@ -104,11 +102,12 @@ export interface ModuleUniforms {
 }
 
 export function makeModuleUniforms(df: Dataflow, device: DataflowNode<GPUDevice>): ModuleUniforms {
-  const byteSize = 4288;
+  // The size of `Uniforms` in program.wgsl (with 256 category colors).
+  const byteSize = 4256;
   let buffer = new ArrayBuffer(byteSize);
 
   let uniformBuffer = df.statefulDerive(
-    [device, byteSize, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST | GPUBufferUsage.VERTEX],
+    [device, byteSize, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST],
     gpuBuffer,
   );
 
@@ -132,9 +131,7 @@ export function makeModuleUniforms(df: Dataflow, device: DataflowNode<GPUDevice>
       writer.f32(uniforms.contours_alpha);
       writer.mat3x3f(uniforms.matrix);
       writer.vec2f(...uniforms.view_xy_scaler);
-      writer.vec4f(...uniforms.kde_causal);
-      writer.vec4f(...uniforms.kde_anticausal);
-      writer.vec4f(...uniforms.kde_a);
+      writer.vec4f(...uniforms.kde);
       writer.vec4f(...uniforms.background_color);
       let gamma = uniforms.gamma;
       for (let i = 0; i < Math.min(uniforms.category_colors.length, 256); i++) {

@@ -95,6 +95,7 @@
   import TooltipContainer from "./TooltipContainer.svelte";
 
   import { defaultCategoryColors } from "../colors.js";
+  import { devicePixelRatio } from "../device_pixel_ratio.js";
   import { pointDistance, throttleTooltip, type Point, type Rectangle, type ViewportState } from "../utils.js";
   import { Viewport } from "../viewport_utils.js";
   import { EmbeddingRenderer, type RendererLayer, type RendererSource } from "../webgpu_renderer/renderer.js";
@@ -102,6 +103,7 @@
   import { customComponentAction, customComponentProps } from "./custom_component_helper.js";
   import type { EmbeddingViewConfig } from "./embedding_view_config.js";
   import { layoutLabels, type LabelGroup, type LabelWithPlacement } from "./labels.js";
+  import { drawClusterLabels, onFontsLoaded, type ClusterLabel } from "./label_canvas.js";
   import { LabelLayers, type LayerLabels } from "./label_layers.js";
   import {
     MAX_DENSITY_CATEGORIES,
@@ -201,7 +203,11 @@
     onRangeSelection?.(newValue);
   }
 
-  let clusterLabels: (LabelWithPlacement & { layer: string })[] = $state([]);
+  // Replaced as a whole (not deeply reactive: the labels are drawn in every frame, see drawClusterLabels).
+  let clusterLabels: ClusterLabel[] = $state.raw([]);
+  let labelCanvas: HTMLCanvasElement | null = $state(null);
+  // Bumped to redraw the labels (when an image label or a web font loads).
+  let labelRedraws = $state(0);
   let labelsGeneratingCount = $state(0);
   let statusMessage: string | null = $derived(labelsGeneratingCount > 0 ? "Generating labels..." : null);
 
@@ -255,7 +261,7 @@
         continue;
       }
       let source = layer.source;
-      sources[source.key] = { x: source.x, y: source.y, category: source.category };
+      sources[source.key] = { x: source.x, y: source.y, category: source.category, mask: source.mask };
       switch (layer.type) {
         case "points": {
           let params = sourceViewingParameters(source, layer.minimumDensity, layer.pointSize);
@@ -357,8 +363,11 @@
     if (!canvas || !renderer) {
       return;
     }
-    canvas.width = renderer.props.width;
-    canvas.height = renderer.props.height;
+    // Setting the canvas size replaces its drawing buffer (even with the same size), so only set it when it changes.
+    if (canvas.width != renderer.props.width || canvas.height != renderer.props.height) {
+      canvas.width = renderer.props.width;
+      canvas.height = renderer.props.height;
+    }
     canvas.style.width = `${renderer.props.width / pixelRatio}px`;
     canvas.style.height = `${renderer.props.height / pixelRatio}px`;
     renderer.render();
@@ -387,9 +396,19 @@
     }
   }
 
+  // The view's WebGPU device and canvas context, destroyed with the view.
+  let destroyed = false;
+  let gpuDevice: GPUDevice | null = null;
+  let gpuContext: GPUCanvasContext | null = null;
+
   function setupWebGPURenderer(canvas: HTMLCanvasElement) {
     async function createRenderer() {
       let device = await requestWebGPUDevice();
+      if (destroyed) {
+        // Unmounted while the device was requested.
+        device?.destroy();
+        return;
+      }
       if (device == null) {
         console.error("Could not get WebGPU device");
         webGPUError = "WebGPU is unavailable. This view requires a browser with WebGPU support.";
@@ -411,7 +430,7 @@
 
       device.lost.then(async (info) => {
         console.info(`WebGPU device was lost: ${info.message}`);
-        if (info.reason != "destroyed") {
+        if (info.reason != "destroyed" && !destroyed) {
           renderer?.destroy();
           renderer = null;
           context.unconfigure();
@@ -427,6 +446,8 @@
         alphaMode: "premultiplied",
       });
 
+      gpuDevice = device;
+      gpuContext = context;
       renderer = new EmbeddingRenderer(context, device, format, pixelWidth, pixelHeight);
     }
 
@@ -462,8 +483,13 @@
       cancelAnimationFrame(_request);
       _request = null;
     }
+    destroyed = true;
     renderer?.destroy();
     renderer = null;
+    gpuContext?.unconfigure();
+    gpuContext = null;
+    gpuDevice?.destroy();
+    gpuDevice = null;
   });
 
   function localCoordinates(e: { clientX: number; clientY: number }): Point {
@@ -480,6 +506,7 @@
 
   function onZoom(scaler: number, position: Point) {
     let { x, y, scale } = resolvedViewportState;
+    cancelHover();
     setTooltip(null);
     let maxScale = (defaultViewportState?.scale ?? 1) * 1e2;
     let minScale = (defaultViewportState?.scale ?? 1) * 1e-2;
@@ -498,6 +525,7 @@
   }
 
   function onDrag(e1: CursorValue) {
+    cancelHover();
     setTooltip(null);
 
     let mode: "marquee" | "lasso" | "pan" = "pan";
@@ -598,8 +626,14 @@
     }
   }
 
-  let onHoverThrottle = throttleTooltip(
-    async (pointer: CursorValue | null) => {
+  // Hover requests are tagged with the generation they were made in: a pan or zoom starts a new generation (see
+  // `cancelHover`), so a delayed or running hover query of the old position doesn't show a tooltip.
+  let hoverGeneration = 0;
+  let hoverThrottle = throttleTooltip(
+    async ({ pointer, generation }: { pointer: CursorValue | null; generation: number }) => {
+      if (generation != hoverGeneration) {
+        return;
+      }
       let position = pointer ? localCoordinates(pointer) : null;
       if (selection != null && selection.length == 1) {
         let cSelection = pointLocation(selection[0].x, selection[0].y);
@@ -607,11 +641,23 @@
           setTooltip(selection[0]);
         }
       } else {
-        setTooltip(await selectionFromPoint(position));
+        let value = await selectionFromPoint(position);
+        if (generation == hoverGeneration) {
+          setTooltip(value);
+        }
       }
     },
     () => tooltip != null,
   );
+
+  function onHoverThrottle(pointer: CursorValue | null) {
+    hoverThrottle({ pointer, generation: hoverGeneration });
+  }
+
+  /** Drop the pending and running hover queries (when a pan or zoom starts). */
+  function cancelHover() {
+    hoverGeneration++;
+  }
 
   function onHover(e: CursorValue | null) {
     if (e != null) {
@@ -672,23 +718,51 @@
     return collectedClusters.filter((x) => x.sumDensity / maxDensity > densityThreshold);
   }
 
-  // Label generations in progress, shared by layers with the same merge key.
-  let pendingLabelGenerations = new Map<string, Promise<LayerLabels>>();
+  // Label generations in progress, shared by layers with the same merge key. A generation is aborted when all the
+  // layers waiting for it cancel it.
+  let pendingLabelGenerations = new Map<
+    string,
+    { promise: Promise<LayerLabels>; controller: AbortController; waiting: number }
+  >();
 
-  function generateLabels(auto: AutoLabels): Promise<LayerLabels> {
+  function generateLabels(auto: AutoLabels, signal: AbortSignal): Promise<LayerLabels> {
     let pending = pendingLabelGenerations.get(auto.mergeKey);
     if (pending == null) {
-      pending = generateLabelsUncached(auto).finally(() => {
-        pendingLabelGenerations.delete(auto.mergeKey);
-      });
-      pendingLabelGenerations.set(auto.mergeKey, pending);
+      let controller = new AbortController();
+      let entry = {
+        promise: generateLabelsUncached(auto, controller.signal).finally(() => {
+          if (pendingLabelGenerations.get(auto.mergeKey) === entry) {
+            pendingLabelGenerations.delete(auto.mergeKey);
+          }
+        }),
+        controller,
+        waiting: 0,
+      };
+      pending = entry;
+      pendingLabelGenerations.set(auto.mergeKey, entry);
     }
-    return pending;
+    let entry = pending;
+    entry.waiting++;
+    signal.addEventListener(
+      "abort",
+      () => {
+        entry.waiting--;
+        if (entry.waiting == 0) {
+          entry.controller.abort();
+          // A new request with the same key starts a new generation.
+          if (pendingLabelGenerations.get(auto.mergeKey) === entry) {
+            pendingLabelGenerations.delete(auto.mergeKey);
+          }
+        }
+      },
+      { once: true },
+    );
+    return entry.promise;
   }
 
   /** Generate automatic labels: from the persistent cache if they're there (without loading the data), otherwise
    *  from a snapshot of the data (density maps, clusters, and the labels of the clusters). */
-  async function generateLabelsUncached(auto: AutoLabels): Promise<LayerLabels> {
+  async function generateLabelsUncached(auto: AutoLabels, signal: AbortSignal): Promise<LayerLabels> {
     let densityThreshold = auto.densityThreshold ?? config?.autoLabelDensityThreshold ?? null;
     let cacheKey =
       auto.persistKey != null && cache != null
@@ -701,7 +775,9 @@
       }
     }
 
+    signal.throwIfAborted();
     let snapshot = await auto.loadSnapshot();
+    signal.throwIfAborted();
     let currentRenderer = renderer;
     if (snapshot.x.length == 0 || currentRenderer == null) {
       return { labels: [], viewport: snapshot.viewport };
@@ -709,9 +785,11 @@
     let newClusters = await generateClusters(currentRenderer, snapshot, 10, densityThreshold ?? 0.005);
     newClusters = newClusters.concat(await generateClusters(currentRenderer, snapshot, 5));
 
+    signal.throwIfAborted();
     let labels = await auto.queryClusterLabels(
       newClusters.map((x) => x.rects),
       snapshot,
+      signal,
     );
     for (let i = 0; i < newClusters.length; i++) {
       let label = labels[i];
@@ -764,6 +842,18 @@
     }
   });
 
+  // The font of the last label layout: the labels are laid out again (with the new text sizes) when it changes, or when
+  // web fonts load.
+  let layoutFontFamily: string | null = null;
+  $effect(() => {
+    let fontFamily = resolvedTheme.fontFamily;
+    untrack(() => {
+      if (layoutFontFamily != null && fontFamily != layoutFontFamily) {
+        layoutAllLabels();
+      }
+    });
+  });
+
   /** Lay out labels from all labels layers together so that labels from different layers don't overlap.
    *  Called whenever the labels of any layer change. */
   async function layoutAllLabels() {
@@ -785,7 +875,17 @@
         labelLayerKeys.push(key);
       }
     }
-    let result = await layoutLabels(groups, resolvedTheme.fontFamily);
+    let fontFamily = resolvedTheme.fontFamily;
+    layoutFontFamily = fontFamily;
+    let result: LabelWithPlacement[];
+    try {
+      result = await layoutLabels(groups, fontFamily);
+    } catch (error) {
+      if (generation == labelLayoutGeneration) {
+        console.error("Could not lay out the labels", error);
+      }
+      return;
+    }
     if (generation != labelLayoutGeneration) {
       return;
     }
@@ -796,6 +896,34 @@
     Object.fromEntries(
       layers.filter((l) => l.type == "labels").map((l) => [l.key, l.opacity ?? resolvedTheme.clusterLabelOpacity]),
     ),
+  );
+
+  // Draw the cluster labels when they or the view change.
+  $effect(() => {
+    labelRedraws;
+    if (labelCanvas == null) {
+      return;
+    }
+    drawClusterLabels(
+      labelCanvas,
+      clusterLabels,
+      pointLocation,
+      resolvedViewport.scale(),
+      labelOpacity,
+      resolvedTheme,
+      width,
+      height,
+      $devicePixelRatio,
+      () => labelRedraws++,
+    );
+  });
+  $effect(() =>
+    onFontsLoaded(() => {
+      labelRedraws++;
+      if (layoutFontFamily != null) {
+        layoutAllLabels();
+      }
+    }),
   );
 
   let layerValues: LayerValues[] = $derived(
@@ -883,19 +1011,15 @@
       {/key}
     {/if}
   </div>
+  <!-- The tooltip and selected points, under the labels -->
   <svg
     width={width}
     height={height}
     style:position="absolute"
     style:left="0"
     style:top="0"
+    style:pointer-events="none"
     role="none"
-    onwheel={onWheel}
-    use:interactionHandler={{
-      click: onClick,
-      drag: onDrag,
-      hover: onHover,
-    }}
   >
     <!-- Tooltip point -->
     {#if tooltip != null && renderer != null}
@@ -930,59 +1054,31 @@
         {/if}
       {/each}
     {/if}
-    <!-- Cluster labels -->
-    {#if clusterLabels.length > 0}
-      <g>
-        {#each clusterLabels as label}
-          {@const location = pointLocation(label.coordinate.x, label.coordinate.y)}
-          {@const scale = resolvedViewport.scale()}
-          {@const isVisible =
-            label.placement != null && label.placement.minScale <= scale && scale <= label.placement.maxScale}
-          {@const opacity = labelOpacity[label.layer] ?? resolvedTheme.clusterLabelOpacity}
-          <g transform="translate({location.x},{location.y})">
-            {#if isVisible}
-              {#if typeof label.content !== "string"}
-                <image
-                  href={label.content.image}
-                  x={-label.content.width / 2}
-                  y={-label.content.height / 2}
-                  width={label.content.width}
-                  height={label.content.height}
-                  style:user-select="none"
-                  style:-webkit-user-select="none"
-                  style:opacity={opacity}
-                />
-              {:else}
-                {@const rows = label.content.split("\n")}
-                <g>
-                  {#each rows as row, index}
-                    <text
-                      style:paint-order="stroke"
-                      style:stroke-width="4"
-                      style:stroke-linejoin="round"
-                      style:stroke-linecap="round"
-                      style:text-anchor="middle"
-                      style:fill={resolvedTheme.clusterLabelColor}
-                      style:stroke={resolvedTheme.clusterLabelOutlineColor}
-                      style:opacity={opacity}
-                      style:user-select="none"
-                      style:-webkit-user-select="none"
-                      style:font-family={resolvedTheme.fontFamily}
-                      x={0}
-                      y={(index - (rows.length - 1) / 2) * label.fontSize}
-                      font-size={label.fontSize}
-                      dominant-baseline="middle"
-                    >
-                      {row}
-                    </text>
-                  {/each}
-                </g>
-              {/if}
-            {/if}
-          </g>
-        {/each}
-      </g>
-    {/if}
+  </svg>
+  <!-- Cluster labels, drawn in a canvas (see drawClusterLabels) -->
+  <canvas
+    bind:this={labelCanvas}
+    style:position="absolute"
+    style:top="0"
+    style:left="0"
+    style:width="{width}px"
+    style:height="{height}px"
+    style:pointer-events="none"
+  ></canvas>
+  <svg
+    width={width}
+    height={height}
+    style:position="absolute"
+    style:left="0"
+    style:top="0"
+    role="none"
+    onwheel={onWheel}
+    use:interactionHandler={{
+      click: onClick,
+      drag: onDrag,
+      hover: onHover,
+    }}
+  >
     <!-- Range selection interaction and display -->
     {#if rangeSelection != null && renderer != null}
       {#if rangeSelection instanceof Array}
@@ -1021,6 +1117,7 @@
       statusMessage={statusMessage ?? webGPUError}
       distancePerPoint={1 / (pointLocation(1, 0).x - pointLocation(0, 0).x)}
       pointCount={pointCount}
+      pixelRatio={$devicePixelRatio}
       selectionMode={selectionMode}
       onSelectionMode={(v) => (selectionMode = v)}
     />

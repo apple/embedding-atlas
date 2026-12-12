@@ -20,14 +20,17 @@ let functions = {
 };
 
 onmessage = async (msg) => {
-  if (functions[msg.data.name]) {
-    let func = functions[msg.data.name];
-    let args = msg.data.payload;
-    let result = func(...args);
-    if (result instanceof Promise) {
-      result = await result;
+  let { id, name, payload } = msg.data;
+  try {
+    let func = functions[name];
+    if (func == null) {
+      throw new Error(`Unknown worker function: ${name}`);
     }
-    postMessage({ id: msg.data.id, payload: result });
+    let result = await func(...payload);
+    postMessage({ id: id, payload: result });
+  } catch (error) {
+    // Reply with the error (including a result that can't be cloned), so the call fails instead of never settling.
+    postMessage({ id: id, error: String(error instanceof Error ? (error.stack ?? error.message) : error) });
   }
 };
 
