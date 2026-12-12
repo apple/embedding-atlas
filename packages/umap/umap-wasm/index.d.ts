@@ -103,6 +103,15 @@ export interface UMAPOptions {
    */
   initializeMethod?: "auto" | "spectral" | "tswspectral" | "random" | "recursive" | "pca";
 
+  /**
+   * A caller-supplied initial embedding, flat row-major (`count * outputDim`).
+   * Overrides `initializeMethod`. Coincident rows are jittered, then the layout
+   * is centered and scaled by `initRescale` (or min-max scaled to [0, 10] with
+   * `compatibilityLayout`). `isotropic` and `graphEdge` are similarity
+   * transforms, so the epoch-0 `embedding` is a uniformly scaled, centered copy.
+   */
+  initEmbedding?: Float32Array;
+
   /** How the initial layout is scaled when `compatibilityLayout` is false. Default: "isotropic". */
   initRescale?: "isotropic" | "perAxis" | "graphEdge";
 
@@ -212,6 +221,20 @@ export interface UMAP {
    * A `learningRate` of 0 stops the layout.
    */
   step(nEpochs?: number): Promise<void>;
+
+  /**
+   * Advance the layout by `nEpochs` along the optimizer's own annealing schedule
+   * (the umap-learn 0.6 warm-up/decay for "adam"/"momentum", linear decay for
+   * "sgd") over the `nEpochs` horizon, stopping at the horizon. Stepping to the
+   * horizon reproduces `run()` one frame at a time. Default: 1 epoch.
+   */
+  stepScheduled(nEpochs?: number): Promise<void>;
+
+  /** The schedule horizon (total epochs) of `run` and `stepScheduled`. */
+  readonly nEpochs: number;
+
+  /** Change the schedule horizon of `run` and `stepScheduled`. Queued. */
+  setNEpochs(nEpochs: number): void;
 
   /**
    * Update live parameters; they apply from the next epoch. `learningRate` is

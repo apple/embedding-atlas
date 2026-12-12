@@ -11,6 +11,7 @@ function applyLayoutOptions(builder, options) {
   if (options.localConnectivity != null) builder = builder.localConnectivity(options.localConnectivity);
   if (options.mixRatio != null) builder = builder.mixRatio(options.mixRatio);
   if (options.initializeMethod != null) builder = builder.initMethod(options.initializeMethod);
+  if (options.initEmbedding != null) builder = builder.initEmbedding(options.initEmbedding);
   if (options.optimizer != null) builder = builder.optimizer(options.optimizer);
   if (options.compatibilityLayout != null) builder = builder.compatibilityLayout(options.compatibilityLayout);
   if (options.initScaleFactor != null) builder = builder.initScaleFactor(options.initScaleFactor);
@@ -173,6 +174,7 @@ function wrapUmap(umap, count, inputDim, outputDim) {
   const outBuf = new Float32Array(count * outputDim);
   umap.copyEmbeddingInto(outBuf);
   let lastEpoch = umap.epoch;
+  let lastNEpochs = umap.nEpochs;
   const knnIndicesSnapshot = umap.knnIndices;
   const knnDistancesSnapshot = umap.knnDistances;
 
@@ -215,6 +217,19 @@ function wrapUmap(umap, count, inputDim, outputDim) {
     async step(nEpochs = 1) {
       if (destroyed) return;
       await seq.enqueue(() => umap.step(nEpochs));
+    },
+    async stepScheduled(nEpochs = 1) {
+      if (destroyed) return;
+      await seq.enqueue(() => umap.stepScheduled(nEpochs));
+    },
+    get nEpochs() {
+      if (destroyed) return 0;
+      if (!seq.running) lastNEpochs = umap.nEpochs;
+      return lastNEpochs;
+    },
+    setNEpochs(nEpochs) {
+      if (destroyed) return;
+      seq.runOrQueue("setNEpochs", () => umap.setNEpochs(nEpochs));
     },
     setParameters(params = {}) {
       if (destroyed) return;

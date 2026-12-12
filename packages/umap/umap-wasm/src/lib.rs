@@ -64,6 +64,7 @@ struct Tuning {
     local_connectivity: f32,
     set_op_mix_ratio: f32,
     init: Option<Init>,
+    init_embedding: Option<Vec<f32>>,
     optimizer: Option<Optimizer>,
     compatibility_layout: Option<bool>,
     init_scale_factor: f32,
@@ -94,6 +95,7 @@ impl Default for Tuning {
             local_connectivity: 1.0,
             set_op_mix_ratio: 1.0,
             init: None,
+            init_embedding: None,
             optimizer: None,
             compatibility_layout: None,
             init_scale_factor: 1.0,
@@ -115,6 +117,22 @@ impl Default for Tuning {
 }
 
 impl Tuning {
+    /// Turn a pending `initEmbedding` into [`Init::Custom`] once the shape is known.
+    fn resolve_init_embedding(
+        &mut self,
+        n_rows: usize,
+        n_components: usize,
+    ) -> Result<(), JsError> {
+        if let Some(embedding) = self.init_embedding.take() {
+            self.init = Some(Init::Custom(parse_owned_data(
+                embedding,
+                n_rows,
+                n_components,
+            )?));
+        }
+        Ok(())
+    }
+
     fn apply<'a>(&self, mut builder: UmapCoreBuilder<'a>) -> UmapCoreBuilder<'a> {
         builder = builder
             .min_dist(self.min_dist)
@@ -519,6 +537,16 @@ impl UMAPBuilder {
         Ok(self)
     }
 
+    /// Caller-supplied initial embedding, flat row-major (n_rows * n_components).
+    /// Overrides `initMethod`. Coincident rows are jittered, then the embedding is
+    /// centered and rescaled by `initRescale` (0.6 pipeline) or min-max scaled to
+    /// [0, 10] (`compatibilityLayout`).
+    #[wasm_bindgen(js_name = "initEmbedding")]
+    pub fn init_embedding(mut self, embedding: Vec<f32>) -> UMAPBuilder {
+        self.tuning.init_embedding = Some(embedding);
+        self
+    }
+
     /// Optimizer: "sgd", "momentum" or "adam". Default: "sgd" with
     /// `compatibilityLayout`, else "adam".
     pub fn optimizer(mut self, optimizer: &str) -> Result<UMAPBuilder, JsError> {
@@ -643,6 +671,8 @@ impl UMAPBuilder {
     /// interactively.
     pub async fn build(mut self) -> Result<Umap, JsError> {
         let array = parse_owned_data(std::mem::take(&mut self.data), self.n_rows, self.n_cols)?;
+        self.tuning
+            .resolve_init_embedding(self.n_rows, self.n_components)?;
         let builder = UmapCore::builder_shared(Arc::new(array))
             .n_components(self.n_components)
             .n_neighbors(self.n_neighbors)
@@ -691,6 +721,28 @@ impl Umap {
     /// intended for interactive/real-time stepping.
     pub async fn step(&mut self, n_epochs: usize) {
         self.optimizer.step(n_epochs).await;
+    }
+
+    /// Advance the layout by `n_epochs` along the optimizer's own annealing
+    /// schedule (umap-learn 0.6 warm-up/decay for Adam/Momentum), stopping at the
+    /// `nEpochs` horizon. Stepping to the horizon reproduces `run()` epoch by
+    /// epoch, which is what a live animation of a standard run needs.
+    #[wasm_bindgen(js_name = "stepScheduled")]
+    pub async fn step_scheduled(&mut self, n_epochs: usize) {
+        self.optimizer.step_scheduled(n_epochs).await;
+    }
+
+    /// The schedule horizon used by `run()` and `stepScheduled()`.
+    #[wasm_bindgen(getter, js_name = "nEpochs")]
+    pub fn n_epochs(&self) -> usize {
+        self.n_epochs
+    }
+
+    /// Change the schedule horizon used by `run()` and `stepScheduled()`.
+    #[wasm_bindgen(js_name = "setNEpochs")]
+    pub fn set_n_epochs(&mut self, n_epochs: usize) {
+        self.n_epochs = n_epochs.max(1);
+        self.optimizer.set_n_epochs(self.n_epochs);
     }
 
     /// Update live parameters. `min_dist`/`spread` re-fit the a/b curve, but only
@@ -959,6 +1011,14 @@ impl UMAPFromKnnBuilder {
         Ok(self)
     }
 
+    /// Caller-supplied initial embedding, flat row-major (n_rows * n_components).
+    /// See [`UMAPBuilder::init_embedding`].
+    #[wasm_bindgen(js_name = "initEmbedding")]
+    pub fn init_embedding(mut self, embedding: Vec<f32>) -> UMAPFromKnnBuilder {
+        self.tuning.init_embedding = Some(embedding);
+        self
+    }
+
     /// Optimizer: "sgd", "momentum" or "adam". Default: "sgd" with
     /// `compatibilityLayout`, else "adam".
     pub fn optimizer(mut self, optimizer: &str) -> Result<UMAPFromKnnBuilder, JsError> {
@@ -1078,10 +1138,12 @@ impl UMAPFromKnnBuilder {
     }
 
     /// Build the graph + initial embedding (eager) and return a stateful [`Umap`].
-    pub async fn build(self) -> Result<Umap, JsError> {
+    pub async fn build(mut self) -> Result<Umap, JsError> {
         if self.n_rows == 0 {
             return Err(JsError::new("nRows must be > 0"));
         }
+        self.tuning
+            .resolve_init_embedding(self.n_rows, self.n_components)?;
         if self.knn_indices.len() != self.knn_distances.len() {
             return Err(JsError::new(
                 "knnIndices and knnDistances must have equal length",

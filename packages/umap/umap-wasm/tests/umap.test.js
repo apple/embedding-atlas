@@ -418,6 +418,31 @@ describe("createUMAP", () => {
     umap = null;
   });
 
+  for (const optimizer of ["sgd", "adam"]) {
+    it(`stepScheduled(${optimizer}) reproduces run() and stops at nEpochs`, async () => {
+      const data = makeRandomData(COUNT, INPUT_DIM);
+      const opts = { seed: 42, nEpochs: 30, initializeMethod: "random", optimizer };
+      const whole = await createUMAP(COUNT, INPUT_DIM, OUTPUT_DIM, data, opts);
+      umap = await createUMAP(COUNT, INPUT_DIM, OUTPUT_DIM, data, opts);
+      expect(umap.nEpochs).toBe(30);
+
+      await whole.run();
+      const expected = new Float32Array(whole.embedding);
+      whole.destroy();
+      while (umap.epoch < 30) await umap.stepScheduled(7);
+      expect(umap.epoch).toBe(30);
+      expect(umap.embedding).toEqual(expected);
+
+      // The horizon is a hard stop until it is extended.
+      await umap.stepScheduled(5);
+      expect(umap.epoch).toBe(30);
+      umap.setNEpochs(40);
+      expect(umap.nEpochs).toBe(40);
+      await umap.stepScheduled(100);
+      expect(umap.epoch).toBe(40);
+    });
+  }
+
   it("overlapping step() calls are serialized, not dropped (both run)", async () => {
     const data = makeRandomData(COUNT, INPUT_DIM);
     umap = await createUMAP(COUNT, INPUT_DIM, OUTPUT_DIM, data, {
@@ -717,5 +742,62 @@ describe("createUMAPFromKNN", () => {
       umap.reset(method);
       for (const v of umap.embedding) expect(Number.isFinite(v)).toBe(true);
     }
+  });
+
+  // Row i at (i, -2i): every rescale keeps x increasing and y decreasing in i.
+  function makeLineInit() {
+    const init = new Float32Array(COUNT * OUTPUT_DIM);
+    for (let i = 0; i < COUNT; i++) {
+      init[i * 2] = i;
+      init[i * 2 + 1] = -2 * i;
+    }
+    return init;
+  }
+
+  function expectLineOrder(emb) {
+    for (let i = 1; i < COUNT; i++) {
+      expect(emb[i * 2]).toBeGreaterThan(emb[(i - 1) * 2]);
+      expect(emb[i * 2 + 1]).toBeLessThan(emb[(i - 1) * 2 + 1]);
+    }
+  }
+
+  it("initEmbedding sets the epoch-0 layout, min-max scaled with compatibilityLayout", async () => {
+    const { knnIndices, knnDistances } = await makeKnn();
+    umap = await createUMAPFromKNN(COUNT, OUTPUT_DIM, knnIndices, knnDistances, {
+      seed: 42,
+      nEpochs: 10,
+      initEmbedding: makeLineInit(),
+    });
+    const emb = umap.embedding;
+    expectLineOrder(emb);
+    for (const v of emb) {
+      expect(v).toBeGreaterThanOrEqual(0);
+      expect(v).toBeLessThanOrEqual(10);
+    }
+  });
+
+  it("initEmbedding is centered in the 0.6 pipeline and works with createUMAP", async () => {
+    const data = makeRandomData(COUNT, INPUT_DIM);
+    umap = await createUMAP(COUNT, INPUT_DIM, OUTPUT_DIM, data, {
+      seed: 42,
+      nEpochs: 10,
+      compatibilityLayout: false,
+      initEmbedding: makeLineInit(),
+    });
+    const emb = umap.embedding;
+    expectLineOrder(emb);
+    let meanX = 0;
+    for (let i = 0; i < COUNT; i++) meanX += emb[i * 2] / COUNT;
+    expect(Math.abs(meanX)).toBeLessThan(1e-3);
+  });
+
+  it("rejects an initEmbedding of the wrong length", async () => {
+    const { knnIndices, knnDistances } = await makeKnn();
+    await expect(
+      createUMAPFromKNN(COUNT, OUTPUT_DIM, knnIndices, knnDistances, {
+        nEpochs: 5,
+        initEmbedding: new Float32Array(COUNT * OUTPUT_DIM - 1),
+      }),
+    ).rejects.toThrow();
   });
 });
