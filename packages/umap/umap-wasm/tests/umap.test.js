@@ -418,6 +418,31 @@ describe("createUMAP", () => {
     umap = null;
   });
 
+  for (const optimizer of ["sgd", "adam"]) {
+    it(`stepScheduled(${optimizer}) reproduces run() and stops at nEpochs`, async () => {
+      const data = makeRandomData(COUNT, INPUT_DIM);
+      const opts = { seed: 42, nEpochs: 30, initializeMethod: "random", optimizer };
+      const whole = await createUMAP(COUNT, INPUT_DIM, OUTPUT_DIM, data, opts);
+      umap = await createUMAP(COUNT, INPUT_DIM, OUTPUT_DIM, data, opts);
+      expect(umap.nEpochs).toBe(30);
+
+      await whole.run();
+      const expected = new Float32Array(whole.embedding);
+      whole.destroy();
+      while (umap.epoch < 30) await umap.stepScheduled(7);
+      expect(umap.epoch).toBe(30);
+      expect(umap.embedding).toEqual(expected);
+
+      // The horizon is a hard stop until it is extended.
+      await umap.stepScheduled(5);
+      expect(umap.epoch).toBe(30);
+      umap.setNEpochs(40);
+      expect(umap.nEpochs).toBe(40);
+      await umap.stepScheduled(100);
+      expect(umap.epoch).toBe(40);
+    });
+  }
+
   it("overlapping step() calls are serialized, not dropped (both run)", async () => {
     const data = makeRandomData(COUNT, INPUT_DIM);
     umap = await createUMAP(COUNT, INPUT_DIM, OUTPUT_DIM, data, {
