@@ -723,7 +723,10 @@ impl UmapOptimizer {
         if self.gpu_sgd_active() {
             while self.current_epoch < until {
                 let epoch = self.current_epoch;
-                self.run_gpu_sgd_epoch(decayed(self.params, epoch), 0);
+                self.run_gpu_sgd_epoch(
+                    decayed(self.params, epoch),
+                    GPU_SUB_BATCH_BUDGET.div_ceil(self.n_epochs.max(1)),
+                );
                 self.current_epoch += 1;
             }
             self.download_from_gpu().await;
