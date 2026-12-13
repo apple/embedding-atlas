@@ -1,5 +1,6 @@
 # Copyright (c) 2025 Apple Inc. Licensed under MIT License.
 
+import copy
 from typing import Literal, TypedDict, Unpack
 
 
@@ -58,6 +59,13 @@ class EmbeddingAtlasOptions(TypedDict, total=False):
     point_size:
         Override the default point size for the embedding view.
 
+    category:
+        The column name to color points by category in the default embedding view.
+
+    default_charts_config:
+        Configure the default charts (passed as ``defaultChartsConfig`` to the frontend).
+        For example, ``{"embedding": {"data": {"category": "label"}}}``.
+
     initial_state:
         The initial Embedding Atlas state.
 
@@ -80,6 +88,8 @@ class EmbeddingAtlasOptions(TypedDict, total=False):
     features: str | None
 
     point_size: float | None
+    category: str | None
+    default_charts_config: dict | None
 
     labels: list[dict] | Literal["automatic", "disabled"] | None
     stop_words: list[str] | None
@@ -157,6 +167,28 @@ def make_embedding_atlas_props(**options: Unpack[EmbeddingAtlasOptions]) -> dict
     elif labels is not None:
         set_prop("embeddingViewLabels", _normalize_labels(labels))
     set_prop("embeddingViewConfig.autoLabelStopWords", options.get("stop_words"))
+
+    # Default charts config / category
+    default_charts_config = options.get("default_charts_config")
+    category = options.get("category")
+    if default_charts_config is not None:
+        default_charts_config = copy.deepcopy(default_charts_config)
+    if category is not None:
+        if default_charts_config is None:
+            default_charts_config = {"embedding": {"data": {"category": category}}}
+        else:
+            embedding_cfg = default_charts_config.get("embedding")
+            if embedding_cfg is False:
+                raise ValueError(
+                    "Cannot set 'category' when 'default_charts_config[\"embedding\"]' is False"
+                )
+            if embedding_cfg is None:
+                default_charts_config["embedding"] = {"data": {"category": category}}
+            elif isinstance(embedding_cfg, dict):
+                data_cfg = embedding_cfg.setdefault("data", {})
+                if data_cfg.get("category") is None:
+                    data_cfg["category"] = category
+    set_prop("defaultChartsConfig", default_charts_config)
 
     # Initial state
     set_prop("initialState", options.get("initial_state"))

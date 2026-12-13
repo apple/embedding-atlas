@@ -63,6 +63,12 @@ def embedding_atlas(
         point_size:
             Override the default point size for the embedding view.
 
+        category:
+            The column name to color points by category in the default embedding view.
+
+        default_charts_config:
+            Configure the default charts (passed as ``defaultChartsConfig`` to the frontend).
+
         key:
             The key of the Streamlit widget.
 
