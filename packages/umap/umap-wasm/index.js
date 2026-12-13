@@ -11,6 +11,7 @@ function applyLayoutOptions(builder, options) {
   if (options.localConnectivity != null) builder = builder.localConnectivity(options.localConnectivity);
   if (options.mixRatio != null) builder = builder.mixRatio(options.mixRatio);
   if (options.initializeMethod != null) builder = builder.initMethod(options.initializeMethod);
+  if (options.initEmbedding != null) builder = builder.initEmbedding(options.initEmbedding);
   if (options.optimizer != null) builder = builder.optimizer(options.optimizer);
   if (options.compatibilityLayout != null) builder = builder.compatibilityLayout(options.compatibilityLayout);
   if (options.initScaleFactor != null) builder = builder.initScaleFactor(options.initScaleFactor);

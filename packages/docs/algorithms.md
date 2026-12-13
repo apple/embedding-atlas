@@ -86,6 +86,7 @@ let umap = await createUMAP(count, inputDim, outputDim, data, {
 You can override the parts of the pipeline separately:
 
 - `initializeMethod`: `"auto"`, `"spectral"`, `"tswspectral"`, `"random"`, `"recursive"`, or `"pca"`. The default `"auto"` is `"spectral"`, or `"recursive"` when `compatibilityLayout` is `false`. `"pca"` needs the input data, so `createUMAPFromKNN` rejects it.
+- `initEmbedding`: A `Float32Array` with `count * outputDim` elements to use as the initial layout, for example an existing map. It overrides `initializeMethod`. Coincident points are jittered apart, then the layout is centered and scaled like the other initializations (with `compatibilityLayout`, scaled to `[0, 10]`).
 - `optimizer`: `"sgd"`, `"momentum"` (the umap-learn 0.6 heavy-ball momentum), or `"adam"`. The default is `"sgd"`, or `"adam"` when `compatibilityLayout` is `false`.
 - `initScaleFactor`: A multiplier for the rescale of the initial layout. It only applies when `compatibilityLayout` is `false`. The default is `1`.
 - `initRescale`: How the initial layout is scaled when `compatibilityLayout` is `false`: `"isotropic"` (default), `"perAxis"`, or `"graphEdge"`.
