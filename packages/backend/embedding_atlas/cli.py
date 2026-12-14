@@ -391,6 +391,13 @@ def import_modules(names: list[str]):
     help="Path to a file containing stop words to exclude from the text embedding. The file should be a table with column 'word'",
 )
 @click.option(
+    "--label-density-threshold",
+    type=click.FloatRange(0, 1),
+    default=None,
+    help="Density threshold for automatic labels, relative to the densest cluster (between 0 and 1, default: 0.005). "
+    "Lower values add labels for smaller clusters, which helps with large datasets.",
+)
+@click.option(
     "--labels",
     type=str,
     default=None,
@@ -458,6 +465,7 @@ def main(
     point_size: float | None,
     category: str | None,
     stop_words: str | None,
+    label_density_threshold: float | None,
     labels: str | None,
     initial_state: dict | None,
     enable_mcp: bool,
@@ -675,6 +683,7 @@ def main(
         point_size=point_size,
         category=category,
         stop_words=stop_words_resolved,
+        label_density_threshold=label_density_threshold,
         labels=labels_resolved,
         initial_state=initial_state,
         additional_tables=additional_tables_meta or None,
