@@ -48,7 +48,15 @@ export default defineConfig({
           { text: "EmbeddingView", link: "/embedding-view" },
           { text: "EmbeddingViewMosaic", link: "/embedding-view-mosaic" },
           { text: "EmbeddingAtlas", link: "/embedding-atlas" },
-          { text: "Algorithms", link: "/algorithms" },
+        ],
+      },
+      {
+        text: "Algorithms",
+        link: "/algorithms",
+        items: [
+          { text: "UMAP", link: "/algorithms/umap" },
+          { text: "Nearest Neighbor Search", link: "/algorithms/nndescent" },
+          { text: "Density Clustering", link: "/algorithms/clustering" },
         ],
       },
       {
@@ -63,6 +71,9 @@ export default defineConfig({
   },
   vite: {
     clearScreen: false,
+    worker: {
+      format: "es",
+    },
   },
   markdown: {
     config: (md) => {

@@ -34,4 +34,4 @@ Embedding Atlas is released as two packages:
   - [EmbeddingView](./embedding-view.md)
   - [EmbeddingViewMosaic](./embedding-view-mosaic.md)
   - [EmbeddingAtlas](./embedding-atlas.md)
-  - [Algorithms](./algorithms.md)
+  - [Algorithms](./algorithms.md): [UMAP](./algorithms/umap.md), [nearest neighbor search](./algorithms/nndescent.md), and [density clustering](./algorithms/clustering.md).

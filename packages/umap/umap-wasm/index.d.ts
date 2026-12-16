@@ -218,6 +218,7 @@ export interface UMAP {
    * `setParameters({ learningRate })` between steps. Default: 1 epoch.
    * - "sgd" and "adam": step size `learningRate`.
    * - "momentum": step size 0.25 · `learningRate`, momentum 0.5.
+   *
    * A `learningRate` of 0 stops the layout.
    */
   step(nEpochs?: number): Promise<void>;
