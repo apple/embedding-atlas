@@ -11,6 +11,23 @@ const printer = ts.createPrinter({
   omitTrailingSemicolon: true,
 });
 
+// Convert a JSDoc comment to markdown. `{@link Name}` becomes inline code.
+function renderComment(comment) {
+  if (comment == null || typeof comment == "string") {
+    return comment;
+  }
+  return comment
+    .map((part) => {
+      if (ts.isJSDocLink(part) || ts.isJSDocLinkCode(part) || ts.isJSDocLinkPlain(part)) {
+        let target = part.name ? part.name.getText() : "";
+        let text = part.text.replace(/^\|/, "").trim();
+        return "`" + (text || target) + "`";
+      }
+      return part.text;
+    })
+    .join("");
+}
+
 function extractMembers(node, sourceFile) {
   let result = [];
   for (let member of node.members) {
@@ -21,13 +38,32 @@ function extractMembers(node, sourceFile) {
       let item = {
         name: name,
         type: memberType,
-        docs: member.jsDoc?.[0]?.comment,
+        docs: renderComment(member.jsDoc?.[0]?.comment),
         isRequired: member.questionToken == undefined,
       };
       if (ts.isTypeLiteralNode(member.type)) {
         item.members = extractMembers(member.type);
       }
       result.push(item);
+    } else if (ts.isMethodSignature(member)) {
+      let name = member.name.getText(sourceFile);
+      for (let p of member.parameters) {
+        if (p.type) ts.setEmitFlags(p.type, ts.EmitFlags.SingleLine);
+      }
+      let params = member.parameters.map((p) => printer.printNode(ts.EmitHint.Unspecified, p, sourceFile)).join(", ");
+      if (member.type) ts.setEmitFlags(member.type, ts.EmitFlags.SingleLine);
+      let returnType = member.type ? printer.printNode(ts.EmitHint.Unspecified, member.type, sourceFile) : "void";
+      let typeParams = member.typeParameters
+        ? "<" +
+          member.typeParameters.map((p) => printer.printNode(ts.EmitHint.Unspecified, p, sourceFile)).join(", ") +
+          ">"
+        : "";
+      result.push({
+        name: name + "()",
+        type: `${typeParams}(${params}) => ${returnType}`,
+        docs: renderComment(member.jsDoc?.[0]?.comment),
+        isRequired: false,
+      });
     }
   }
   return result;
@@ -89,7 +125,7 @@ export function generateTypeScriptInterfaceDocs(interfaceName, indexDts, options
   let chunks = [];
 
   for (let member of node.members) {
-    let id = node.name + "." + member.name;
+    let id = node.name + "." + member.name.replace("()", "");
     chunks.push(
       prepareHTML`
         <h3 id="${id}" class="doc-property">
