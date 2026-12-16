@@ -11,11 +11,11 @@ const audioExtensions = new Set(["wav", "wave", "mp3", "aac"]);
  * file extension. */
 export function valueKind(value: any): "link" | "image" | "audio" | undefined {
   if (typeof value == "string") {
-    if (value.startsWith("http://") || value.startsWith("https://")) {
+    if (/^https?:\/\//i.test(value)) {
       return "link";
-    } else if (value.startsWith("data:image/")) {
+    } else if (/^data:image\//i.test(value)) {
       return "image";
-    } else if (value.startsWith("data:audio/")) {
+    } else if (/^data:audio\//i.test(value)) {
       return "audio";
     }
     let mimeType = detectBase64MimeType(value);
