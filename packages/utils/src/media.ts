@@ -99,6 +99,11 @@ const AVIF_BRANDS = ["avif", "avis"];
 const HEIC_BRANDS = ["heic", "heix", "hevc", "hevx", "heim", "heis", "hevm", "hevs"];
 const HEIF_BRANDS = ["mif1", "msf1"];
 
+// Real `ftyp` boxes list a handful of brands (typically under 64 bytes), but
+// the size field comes from the data itself. Cap how far we read so a corrupt
+// or malicious size can't make us scan an entire multi-megabyte payload.
+const MAX_FTYP_SCAN_BYTES = 256;
+
 // HEIF and AVIF share the ISO BMFF container with MP4 and M4A, so only the
 // brands in the `ftyp` box tell them apart.
 function detectHeifMimeType(data: Uint8Array): string | null {
@@ -117,7 +122,7 @@ function ftypBrands(data: Uint8Array): string[] {
   let brands = [fourCC(data, 8)];
   // Compatible brands follow the 4-byte minor version at offset 12.
   let boxSize = ((data[0] << 24) | (data[1] << 16) | (data[2] << 8) | data[3]) >>> 0;
-  let end = Math.min(data.length, boxSize);
+  let end = Math.min(data.length, boxSize, MAX_FTYP_SCAN_BYTES);
   for (let offset = 16; offset + 4 <= end; offset += 4) {
     brands.push(fourCC(data, offset));
   }
