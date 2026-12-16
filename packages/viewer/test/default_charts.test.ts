@@ -75,4 +75,26 @@ describe("defaultCharts", () => {
     });
     expect(disabled.some((c) => c.type === "embedding")).toBe(false);
   });
+
+  test("creates charts for HUGEINT and timestamp precision columns", async () => {
+    const columns = [
+      { column_name: "id", column_type: "INTEGER" },
+      { column_name: "ts", column_type: "TIMESTAMP_NS" },
+      { column_name: "total", column_type: "HUGEINT" },
+    ];
+    const coordinator = {
+      query: async (query: any) => {
+        const sql = String(query);
+        if (sql.startsWith("DESCRIBE")) {
+          return columns;
+        }
+        const match = sql.match(/COUNT\(DISTINCT "([^"]+)"\)/);
+        return { get: () => ({ count: match?.[1] === "id" ? 3 : 100 }) };
+      },
+    } as unknown as Coordinator;
+
+    const charts = await defaultCharts({ coordinator, table: "items", id: "id" });
+    const titles = charts.map((c) => ("title" in c ? c.title : undefined));
+    expect(titles).toEqual(expect.arrayContaining(["ts", "total"]));
+  });
 });

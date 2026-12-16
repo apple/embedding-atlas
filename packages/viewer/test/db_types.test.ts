@@ -46,6 +46,7 @@ describe("jsTypeFromDBType", () => {
     expect(jsTypeFromDBType("FLOAT")).toBe("number");
     expect(jsTypeFromDBType("INTEGER")).toBe("number");
     expect(jsTypeFromDBType("BIGINT")).toBe("number");
+    expect(jsTypeFromDBType("HUGEINT")).toBe("number");
     expect(jsTypeFromDBType("DECIMAL(18,3)")).toBe("number");
     expect(jsTypeFromDBType("NUMERIC(5,2)")).toBe("number");
   });
@@ -56,6 +57,9 @@ describe("jsTypeFromDBType", () => {
     expect(jsTypeFromDBType("VARCHAR[3]")).toBe("string[]");
     expect(jsTypeFromDBType("TEXT[]")).toBe("string[]");
     expect(jsTypeFromDBType("TIMESTAMP")).toBe("Date");
+    for (let t of ["TIMESTAMP_S", "TIMESTAMP_MS", "TIMESTAMP_NS"]) {
+      expect(jsTypeFromDBType(t), t).toBe("Date");
+    }
   });
 
   test("returns null for unknown types", () => {
