@@ -101,6 +101,7 @@
         context.filter.update({
           source: source,
           clients: new Set<MosaicClient>([client]),
+          fields: [],
           predicate: null,
           value: null,
         });
@@ -109,6 +110,7 @@
         context.filter.update({
           source: source,
           clients: new Set<MosaicClient>([client]),
+          fields: [],
           predicate: SQL.asVerbatim(preds),
           value: preds,
         });
@@ -119,6 +121,7 @@
       context.filter.update({
         source: source,
         clients: new Set<MosaicClient>([client]),
+        fields: [],
         predicate: null,
         value: null,
       });
@@ -189,8 +192,10 @@
       onclick={() => {
         editingEnabled = true;
         editingItem = null;
-      }}>+ Add Predicate</button
+      }}
     >
+      + Add Predicate
+    </button>
   </div>
 
   {#if editingEnabled}
@@ -243,8 +248,9 @@
         <button
           class="text-slate-400 dark:text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
           onclick={() => (editingPredicate = predicateToString(context.filter.predicate(null)) ?? "")}
-          >Current Predicate</button
         >
+          Current Predicate
+        </button>
       </div>
     </div>
   {/if}

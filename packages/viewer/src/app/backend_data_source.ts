@@ -28,7 +28,7 @@ interface Metadata {
 
   isStatic?: boolean;
   database?: {
-    type: "wasm" | "socket" | "rest";
+    type: "wasm" | "rest";
     uri?: string;
     load?: boolean;
     datasetUrl?: string;

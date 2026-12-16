@@ -159,7 +159,7 @@ register("vispubdata", async (context) => {
   await context.db.registerFileBuffer("precomputed.parquet", precomputed);
   await context.db.registerFileBuffer("dataset.csv", data);
   await context.connection.query(`
-    CREATE TEMPORARY MACRO clean_split(str, sep) AS list_filter(list_transform(string_split(str, ';'), x -> trim(x)), x -> x <> '');
+    CREATE TEMPORARY MACRO clean_split(str, sep) AS list_filter(list_transform(string_split(str, ';'), lambda __el: trim(__el)), lambda __el: __el <> '');
     CREATE TABLE ${context.table} AS
     SELECT
       dataset.* EXCLUDE (__id__), x AS projection_x, y AS projection_y, neighbors

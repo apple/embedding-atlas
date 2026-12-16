@@ -6,8 +6,8 @@ from itertools import product
 
 remote_repo = "https://extensions.duckdb.org"
 
-versions = ["v1.5.1"]
-variants = ["wasm_eh", "wasm_mvp"]
+versions = ["v2.0.0"]
+variants = ["wasm_eh"]
 extensions = ["json", "fts", "parquet"]
 
 public_path = os.path.join(

@@ -77,6 +77,7 @@
       let clause = {
         source: client,
         clients: new Set([client]),
+        fields: [],
         value: items.length == 0 ? null : items,
         predicate: predicate,
       };
@@ -84,7 +85,7 @@
     });
 
     return () => {
-      f.update({ source: client, clients: new Set([client]), value: null, predicate: null });
+      f.update({ source: client, clients: new Set([client]), fields: [], value: null, predicate: null });
     };
   });
 </script>
@@ -108,9 +109,9 @@
             {item.label}
           </div>
         </td>
-        <td class="text-slate-400 px-2 text-xs text-right last:rounded-tr-md last:rounded-br-md" title="Count"
-          >{item.count.toLocaleString()}</td
-        >
+        <td class="text-slate-400 px-2 text-xs text-right last:rounded-tr-md last:rounded-br-md" title="Count">
+          {item.count.toLocaleString()}
+        </td>
       </tr>
     {/each}
   </tbody>

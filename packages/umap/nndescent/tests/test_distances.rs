@@ -310,6 +310,62 @@ fn test_alternative_distances() {
             &format!("sq_euclidean correction ({},{})", i, j),
         );
     }
+
+    // Test alternative dot on normalized vectors, corrected back to cosine
+    for i in 0..50 {
+        let j = i + 50;
+        let true_dist = cosine(&vectors[i], &vectors[j]);
+        let (mut a, mut b) = (vectors[i].clone(), vectors[j].clone());
+        normalize_vector(&mut a);
+        normalize_vector(&mut b);
+        let corrected = correct_alternative_cosine(alternative_dot(&a, &b));
+        assert_approx_eq(
+            corrected,
+            true_dist,
+            1e-5,
+            &format!("alt_dot correction ({},{})", i, j),
+        );
+    }
+    let mut v = vectors[0].clone();
+    normalize_vector(&mut v);
+    assert!(alternative_dot(&v, &v) >= 0.0);
+}
+
+/// The SIMD kernels process 8 or 16 floats per step; check them against a
+/// scalar f64 reference on lengths that exercise every remainder.
+#[test]
+fn test_vector_kernels_match_scalar_reference() {
+    use nndescent::rng::TauRng;
+    let mut rng = TauRng::new(7);
+    for n in (1..=40).chain([767, 768, 769]) {
+        let x: Vec<f32> = (0..n).map(|_| rng.tau_rand() - 0.5).collect();
+        let y: Vec<f32> = (0..n).map(|_| rng.tau_rand() - 0.5).collect();
+        let (mut dot, mut nx, mut ny, mut sq) = (0f64, 0f64, 0f64, 0f64);
+        for (&a, &b) in x.iter().zip(&y) {
+            let (a, b) = (a as f64, b as f64);
+            dot += a * b;
+            nx += a * a;
+            ny += b * b;
+            sq += (a - b) * (a - b);
+        }
+        assert_approx_eq(
+            squared_euclidean(&x, &y),
+            sq as f32,
+            1e-4,
+            &format!("sqeuclidean n={n}"),
+        );
+        let cos = 1.0 - dot / (nx * ny).sqrt();
+        assert_approx_eq(cosine(&x, &y), cos as f32, 1e-4, &format!("cosine n={n}"));
+        if dot > 0.0 {
+            let alt = ((nx * ny).sqrt() / dot).log2();
+            assert_approx_eq(
+                correct_alternative_cosine(alternative_cosine(&x, &y)),
+                correct_alternative_cosine(alt as f32),
+                1e-4,
+                &format!("alternative_cosine n={n}"),
+            );
+        }
+    }
 }
 
 /// Test the distance registry.
@@ -436,4 +492,15 @@ fn test_hellinger() {
     let b: Vec<f32> = vec![0.25, 0.25, 0.25, 0.25];
     let d = hellinger(&a, &b);
     assert!(d >= 0.0, "hellinger should be non-negative");
+}
+
+#[test]
+fn test_hellinger_proportional_inputs_not_nan() {
+    let a: Vec<f32> = vec![0.1, 0.7, 0.2, 3.3];
+    let b: Vec<f32> = a.iter().map(|v| v * 3.0).collect();
+    for (x, y) in [(&a, &b), (&b, &a), (&a, &a)] {
+        let d = hellinger(x, y);
+        assert!(!d.is_nan(), "hellinger returned NaN");
+        assert!(d < 1e-3, "hellinger of proportional inputs = {d}");
+    }
 }

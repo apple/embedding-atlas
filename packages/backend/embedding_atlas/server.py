@@ -5,9 +5,9 @@ import concurrent.futures
 import json
 import re
 import uuid
+from collections.abc import Callable
 from functools import lru_cache, partial
 from io import BytesIO
-from typing import Callable
 
 import duckdb
 from fastapi import FastAPI, HTTPException, Request, Response, WebSocket
@@ -28,6 +28,13 @@ def make_server(
     duckdb_uri: str | None = None,
 ):
     """Creates a server for hosting Embedding Atlas"""
+
+    if duckdb_uri not in (None, "wasm", "server") and not duckdb_uri.startswith(
+        ("http://", "https://")
+    ):
+        raise ValueError(
+            f"invalid DuckDB uri {duckdb_uri!r}: expected 'wasm', 'server', or an http(s):// URI"
+        )
 
     additional_tables = data_source.additional_tables
 
@@ -84,20 +91,11 @@ def make_server(
             meta["database"] = {"type": "rest"}
         else:
             # Point to the given uri.
-            if duckdb_uri.startswith("http"):
-                meta["database"] = {
-                    "type": "rest",
-                    "uri": duckdb_uri,
-                    "load": True,
-                }
-            elif duckdb_uri.startswith("ws"):
-                meta["database"] = {
-                    "type": "socket",
-                    "uri": duckdb_uri,
-                    "load": True,
-                }
-            else:
-                raise ValueError("invalid DuckDB uri")
+            meta["database"] = {
+                "type": "rest",
+                "uri": duckdb_uri,
+                "load": True,
+            }
         # MCP
         if mcp:
             meta["mcp"] = {"type": "websocket"}
@@ -145,9 +143,6 @@ def make_server(
                     return Response(
                         buf, headers={"Content-Type": "application/octet-stream"}
                     )
-                elif command == "json":
-                    data = result.df().to_json(orient="records")
-                    return Response(data, headers={"Content-Type": "application/json"})
                 else:
                     raise ValueError(f"Unknown command {command}")
             except Exception as e:
@@ -282,7 +277,7 @@ class WebSocketHandler:
                 raise HTTPException(status_code=503, detail="WebSocket disconnected")
             else:
                 raise HTTPException(
-                    status_code=500, detail=f"Internal server error: {str(e)}"
+                    status_code=500, detail=f"Internal server error: {e!s}"
                 )
 
     async def send_close(self):

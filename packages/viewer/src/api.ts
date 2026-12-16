@@ -3,13 +3,14 @@
 // The component API for embedding viewer.
 
 import type { EmbeddingViewConfig, Label } from "@embedding-atlas/component";
+import { mountComponent, type MountedComponent } from "@embedding-atlas/utils/svelte";
 import type { Coordinator } from "@uwdata/mosaic-core";
-import { createClassComponent } from "svelte/legacy";
 
 import Component from "./EmbeddingAtlas.svelte";
 
 import type { ModelContextAPI } from "./app/mcp_server.js";
 import type { ChartThemeConfig } from "./charts/common/theme.js";
+import type { FocusRequest, Overlay, RowID } from "./charts/chart.js";
 import type { DefaultChartsConfig } from "./charts/default_charts.js";
 import type { ColumnStyle } from "./renderers/types.js";
 
@@ -70,7 +71,9 @@ export interface EmbeddingAtlasProps {
   /** Configuration for the embedding view. See docs for the EmbeddingView. */
   embeddingViewConfig?: EmbeddingViewConfig | null;
 
-  /** Labels for the embedding view. */
+  /** Labels for the embedding view. Each label has `x`, `y`, `content` (the label text), and optionally
+   *  `level` and `priority`. If specified, embedding views without explicit layers show these labels instead of
+   *  automatically generated labels. In an embedding view's spec, labels layers refer to them as `"$labels"`. */
   embeddingViewLabels?: Label[] | null;
 
   /** Theme config for charts. */
@@ -88,8 +91,7 @@ export interface EmbeddingAtlasProps {
 
   /** A callback to export the currently selected points. */
   onExportSelection?:
-    | ((predicate: string | null, format: "json" | "jsonl" | "csv" | "parquet") => Promise<void>)
-    | null;
+    ((predicate: string | null, format: "json" | "jsonl" | "csv" | "parquet") => Promise<void>) | null;
 
   /** A callback to download the application as archive. */
   onExportApplication?: (() => Promise<void>) | null;
@@ -105,7 +107,53 @@ export interface EmbeddingAtlasProps {
 
   /** A cache to speed up initialization of the viewer. */
   cache?: Cache | null;
+
+  /**
+   * An array of row IDs to highlight on the embedding view.
+   * The highlight is synchronized with the internal highlight store, so highlighted
+   * points are also reflected in other coordinated views (e.g., the instances view).
+   * Pass null or an empty array to clear the highlight.
+   */
+  highlight?: RowID[] | null;
+
+  /**
+   * Markers to draw on the embedding view for results produced outside the viewer,
+   * e.g. the result of a query run by the embedding application.
+   * The given points are drawn as orange circles on top of the map; the points keep
+   * their original category colors, and the overlay does not change the current
+   * selection, brush, filters, or the internal highlight, nor does it scroll or
+   * highlight rows in the instances view.
+   *
+   * The external overlay takes precedence over the overlay produced internally
+   * (e.g. by the built-in search):
+   * - If this prop is `undefined` or `null`, the internal overlay is shown.
+   * - If this prop is an object, the external overlay is shown instead, even if
+   *   it contains no nodes (pass `{ nodes: [] }` to explicitly show no markers).
+   *
+   * Setting the prop back to `null` restores the internal overlay if one exists.
+   * IDs that do not exist in the data are ignored.
+   */
+  overlay?: Overlay | null;
+
+  /**
+   * A request to move the viewport of each embedding view of the primary table to a single point,
+   * e.g. the first point of an external query result given via the `overlay` prop.
+   * Changing the `overlay` prop alone never moves the viewport; only a focus
+   * request does.
+   *
+   * Each view acts on a request only when its `key` differs from the key of the
+   * previously handled request. To focus on the same point again (e.g. after the
+   * user moved the viewport), pass the same `id` with a new `key`, such as a
+   * query run ID. If multiple requests arrive in quick succession, the latest
+   * one wins. Requests for IDs that do not exist in the data are ignored.
+   * Clearing the prop prevents a pending request from moving the viewport.
+   * Each view only responds to new keys received after it subscribes.
+   * A request already present when a view mounts or remounts is ignored by that view.
+   */
+  focusRequest?: FocusRequest | null;
 }
+
+export type { FocusRequest, Overlay };
 
 export interface EmbeddingAtlasState {
   /** The version of Embedding Atlas that created this state. If omitted, assume the current version. */
@@ -173,13 +221,10 @@ export interface Searcher {
 }
 
 export class EmbeddingAtlas {
-  private component: any;
+  private component: MountedComponent<EmbeddingAtlasProps>;
   private container: HTMLDivElement;
-  private currentProps: EmbeddingAtlasProps;
 
   constructor(target: HTMLElement, props: EmbeddingAtlasProps) {
-    this.currentProps = { ...props };
-
     // Container element
     this.container = document.createElement("div");
     this.container.style.display = "flex";
@@ -206,22 +251,15 @@ export class EmbeddingAtlas {
     shadowRoot.appendChild(innerContainer);
 
     // The Svelte component
-    this.component = createClassComponent({ component: Component, target: innerContainer, props: props });
+    this.component = mountComponent(Component, innerContainer, props);
   }
 
   update(props: Partial<EmbeddingAtlasProps>) {
-    let updates: Partial<EmbeddingAtlasProps> = {};
-    for (let key in props) {
-      if ((props as any)[key] !== (this.currentProps as any)[key]) {
-        (updates as any)[key] = (props as any)[key];
-        (this.currentProps as any)[key] = (props as any)[key];
-      }
-    }
-    this.component.$set(updates);
+    this.component.update(props);
   }
 
   destroy() {
-    this.component.$destroy();
+    this.component.destroy();
     this.container.remove();
   }
 }

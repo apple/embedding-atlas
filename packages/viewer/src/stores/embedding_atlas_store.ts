@@ -102,7 +102,8 @@ export class EmbeddingAtlasStore {
       coordinator: coordinator,
       filter: this.crossFilter,
       filterFor: (table) => {
-        if (table == null) {
+        // The main table (given by name or omitted) uses the cross filter.
+        if (table == null || table == data.table) {
           return this.crossFilter;
         }
         let f = this.auxTableFilters.get(table);
@@ -128,6 +129,8 @@ export class EmbeddingAtlasStore {
       },
       highlight: writable(null),
       overlay: writable(null),
+      externalOverlay: writable(undefined),
+      focusRequest: writable(null),
       textHighlight: writable(null),
       highlightScorer: writable(embeddingHighlightScorer()),
       embeddingViewConfig: options.embeddingViewConfig,
@@ -288,6 +291,7 @@ export class EmbeddingAtlasStore {
         filter.update({
           source: source,
           clients: new Set([client1, client2]),
+          fields: [],
           value: pred,
           predicate: pred,
         });
@@ -307,6 +311,7 @@ export class EmbeddingAtlasStore {
         this.crossFilter.update({
           source: source,
           clients: new Set([client1, client2]),
+          fields: [],
           value: pred,
           predicate: pred,
         });

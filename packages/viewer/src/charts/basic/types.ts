@@ -22,12 +22,7 @@ export interface CountPlotSpec {
 
   /** Order the categories by total count, selected count, alphabetical, or custom order, default 'total-descending' */
   order?:
-    | "total-descending"
-    | "total-ascending"
-    | "selected-descending"
-    | "selected-ascending"
-    | "alphabetical"
-    | string[];
+    "total-descending" | "total-ascending" | "selected-descending" | "selected-ascending" | "alphabetical" | string[];
 
   /** The width of the category column */
   categoryWidth?: number;

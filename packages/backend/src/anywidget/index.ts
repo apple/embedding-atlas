@@ -2,7 +2,7 @@
 
 import { debounce } from "@embedding-atlas/utils";
 import { EmbeddingAtlas, type EmbeddingAtlasProps, type EmbeddingAtlasState } from "@embedding-atlas/viewer";
-import { type Connector, Coordinator, decodeIPC } from "@uwdata/mosaic-core";
+import { type Connector, Coordinator } from "@uwdata/mosaic-core";
 import type { AnyModel, Initialize, Render } from "anywidget/types";
 
 import { parseCSSColor } from "../utils.js";
@@ -30,16 +30,13 @@ function makeDatabaseConnector(model: AnyModel<Model>): Connector {
     } else {
       switch (msg.type) {
         case "arrow": {
-          const table = decodeIPC(buffers[0].buffer);
-          query.resolve(table);
-          break;
-        }
-        case "json": {
-          query.resolve(msg.result);
+          // Return the raw Arrow IPC bytes; the Mosaic coordinator decodes them.
+          const buffer = buffers[0];
+          query.resolve(new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength));
           break;
         }
         default: {
-          query.resolve({});
+          query.resolve(undefined);
           break;
         }
       }

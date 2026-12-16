@@ -1,8 +1,10 @@
 # Copyright (c) 2025 Apple Inc. Licensed under MIT License.
 
 import logging
+import sys
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import inquirer
 import narwhals as nw
@@ -15,13 +17,19 @@ logger = logging.getLogger("embedding-atlas")
 
 
 def load_pandas_data(url: str) -> pd.DataFrame:
-    suffix = Path(url).suffix.lower()
+    # Ignore the query string of remote URLs, such as signed or download links.
+    path = Path(urlparse(url).path if "://" in url else url)
+    suffix = path.suffix.lower()
+    # pandas decompresses files such as data.jsonl.gz based on the compression
+    # extension, so pick the reader from the extension before it.
+    if suffix in (".gz", ".bz2", ".zip", ".xz", ".zst"):
+        suffix = Path(path.stem).suffix.lower()
 
     if suffix == ".parquet":
         df = pd.read_parquet(url)
-    elif suffix == ".json" or suffix == ".ndjson":
+    elif suffix == ".json":
         df = pd.read_json(url)
-    elif suffix == ".jsonl":
+    elif suffix == ".jsonl" or suffix == ".ndjson":
         df = pd.read_json(url, lines=True)
     else:
         df = pd.read_csv(url)
@@ -35,7 +43,7 @@ def load_huggingface_data(filename: str, splits: list[str] | None) -> pd.DataFra
         print(
             "⚠️ Loading Hugging Face datasets requires the `datasets` package to be installed. Please run `pip install datasets`, then try again."
         )
-        exit(-1)
+        sys.exit(-1)
 
     if Path(filename).is_dir():
         ds: Any = load_from_disk(filename)
@@ -51,7 +59,7 @@ def load_huggingface_data(filename: str, splits: list[str] | None) -> pd.DataFra
 
     if splits is None or len(splits) == 0:
         ds_split_options = []
-        for key in ds.keys():
+        for key in ds:
             option = (f"{key} ({ds[key].num_rows} rows)", key)
             ds_split_options.append(option)
         split_question = [

@@ -9,13 +9,14 @@ export default defineConfig({
   },
   plugins: [
     dts({
-      rollupTypes: true,
-      bundledPackages: [
-        "@embedding-atlas/component",
-        "@embedding-atlas/viewer",
-        "@embedding-atlas/umap-wasm",
-        "@embedding-atlas/density-clustering",
-      ],
+      bundleTypes: {
+        bundledPackages: [
+          "@embedding-atlas/component",
+          "@embedding-atlas/viewer",
+          "@embedding-atlas/umap-wasm",
+          "@embedding-atlas/density-clustering",
+        ],
+      },
     }),
     fixAbsoluteImport(),
   ],

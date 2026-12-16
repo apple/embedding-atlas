@@ -1,6 +1,7 @@
 // Copyright (c) 2025 Apple Inc. Licensed under MIT License.
 
-import { Dataflow, Node } from "../dataflow.js";
+import { Dataflow, DataflowNode } from "@embedding-atlas/utils";
+
 import type { Matrix3, Vector2, Vector4 } from "../matrix.js";
 import { gpuBuffer } from "./utils.js";
 
@@ -21,9 +22,7 @@ export interface Uniforms {
   contours_alpha: number;
   matrix: Matrix3;
   view_xy_scaler: Vector2;
-  kde_causal: Vector4;
-  kde_anticausal: Vector4;
-  kde_a: Vector4;
+  kde: Vector4;
   background_color: Vector4;
   category_colors: { r: number; g: number; b: number; a: number }[];
 }
@@ -98,16 +97,17 @@ export class StructWriter {
 }
 
 export interface ModuleUniforms {
-  buffer: Node<GPUBuffer>;
-  update: Node<(uniforms: Uniforms) => void>;
+  buffer: DataflowNode<GPUBuffer>;
+  update: DataflowNode<(uniforms: Uniforms) => void>;
 }
 
-export function makeModuleUniforms(df: Dataflow, device: Node<GPUDevice>): ModuleUniforms {
-  const byteSize = 4288;
+export function makeModuleUniforms(df: Dataflow, device: DataflowNode<GPUDevice>): ModuleUniforms {
+  // The size of `Uniforms` in program.wgsl (with 256 category colors).
+  const byteSize = 4256;
   let buffer = new ArrayBuffer(byteSize);
 
   let uniformBuffer = df.statefulDerive(
-    [device, byteSize, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST | GPUBufferUsage.VERTEX],
+    [device, byteSize, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST],
     gpuBuffer,
   );
 
@@ -131,16 +131,15 @@ export function makeModuleUniforms(df: Dataflow, device: Node<GPUDevice>): Modul
       writer.f32(uniforms.contours_alpha);
       writer.mat3x3f(uniforms.matrix);
       writer.vec2f(...uniforms.view_xy_scaler);
-      writer.vec4f(...uniforms.kde_causal);
-      writer.vec4f(...uniforms.kde_anticausal);
-      writer.vec4f(...uniforms.kde_a);
+      writer.vec4f(...uniforms.kde);
       writer.vec4f(...uniforms.background_color);
       let gamma = uniforms.gamma;
       for (let i = 0; i < Math.min(uniforms.category_colors.length, 256); i++) {
         let { r, g, b, a } = uniforms.category_colors[i];
-        r = Math.pow(r, gamma);
-        g = Math.pow(g, gamma);
-        b = Math.pow(b, gamma);
+        // Premultiplied by the color's alpha (the shaders blend premultiplied colors).
+        r = Math.pow(r, gamma) * a;
+        g = Math.pow(g, gamma) * a;
+        b = Math.pow(b, gamma) * a;
         writer.vec4f(r, g, b, a);
       }
       device.queue.writeBuffer(uniformBuffer, 0, buffer, 0, writer.byteOffset());

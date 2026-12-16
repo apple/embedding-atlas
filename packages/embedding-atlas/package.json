@@ -1,6 +1,6 @@
 {
   "name": "embedding-atlas",
-  "version": "0.24.0",
+  "version": "0.27.0",
   "type": "module",
   "license": "MIT",
   "description": "Components for interactive embedding visualization",
@@ -11,7 +11,7 @@
   "homepage": "https://apple.github.io/embedding-atlas",
   "repository": {
     "type": "git",
-    "url": "https://github.com/apple/embedding-atlas"
+    "url": "git+https://github.com/apple/embedding-atlas.git"
   },
   "author": {
     "name": "Donghao Ren",
@@ -79,9 +79,10 @@
     "@embedding-atlas/viewer": "*",
     "@embedding-atlas/umap-wasm": "*",
     "tslib": "^2.8.1",
-    "typescript": "^5.9.3",
+    "typescript": "^6.0.3",
     "vite": "^8.0.1",
-    "vite-plugin-dts": "^4.5.4",
+    "@microsoft/api-extractor": "^7.60.1",
+    "vite-plugin-dts": "^5.1.2",
     "svelte-check": "^4.4.5"
   }
 }

@@ -9,6 +9,7 @@
     resolvedTheme: EmbeddingViewTheme;
     statusMessage: string | null;
     pointCount: number;
+    pixelRatio: number;
     distancePerPoint: number;
 
     selectionMode: "marquee" | "lasso" | "none";
@@ -19,6 +20,7 @@
     resolvedTheme,
     statusMessage = null,
     pointCount,
+    pixelRatio,
     distancePerPoint,
     selectionMode,
     onSelectionMode,
@@ -104,7 +106,13 @@
       onClick={() => onSelectionMode(selectionMode == "lasso" ? "none" : "lasso")}
     />
     {@render separator()}
-    <MapScaleLegend distancePerPoint={distancePerPoint} />
+    <MapScaleLegend
+      distancePerPoint={distancePerPoint}
+      pixelRatio={pixelRatio}
+      scale={scale}
+      color={resolvedTheme.statusBarTextColor}
+      fontFamily={resolvedTheme.fontFamily}
+    />
     {@render separator()}
     <span>{pointCount.toLocaleString()} points</span>
   </div>

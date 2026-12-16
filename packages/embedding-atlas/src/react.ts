@@ -10,7 +10,7 @@ import {
 } from "./component.js";
 import { EmbeddingAtlas as EmbeddingAtlasComponent, type EmbeddingAtlasProps } from "./viewer.js";
 
-function makeReactWrapper<Props>(
+function makeReactWrapper<Props extends {}>(
   ComponentClass: any,
   tag: string = "div",
   style: any = { display: "flex" },
@@ -18,15 +18,27 @@ function makeReactWrapper<Props>(
   return (props) => {
     const container = useRef<any>(null);
     const component = useRef<any>(null);
+    // The keys of the props from the last update. A prop that is no longer given is reset to undefined
+    // (so it falls back to its default), instead of keeping its last value.
+    const lastKeys = useRef<string[]>([]);
     useEffect(() => {
       let c = new ComponentClass(container.current!, props);
       component.current = c;
+      lastKeys.current = Object.keys(props);
       return () => {
-        component.current?.destroy();
+        c.destroy();
+        component.current = null;
       };
     }, []);
     useEffect(() => {
-      component.current?.update(props);
+      let updates: Record<string, any> = { ...props };
+      for (let key of lastKeys.current) {
+        if (!(key in updates)) {
+          updates[key] = undefined;
+        }
+      }
+      lastKeys.current = Object.keys(props);
+      component.current?.update(updates);
     }, [props]);
     return createElement(tag, { ref: container, style: style });
   };

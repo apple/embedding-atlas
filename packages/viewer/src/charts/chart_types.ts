@@ -10,6 +10,7 @@ import Predicates from "./basic/Predicates.svelte";
 import Builder from "./builder/Builder.svelte";
 import Embedding from "./embedding/Embedding.svelte";
 import Instances from "./instances/Instances.svelte";
+import ParallelCoordinates from "./parallel_coordinates/ParallelCoordinates.svelte";
 import Chart from "./spec/Chart.svelte";
 
 import type {
@@ -26,7 +27,9 @@ import { histogramSpec } from "./default_charts.js";
 import type { EmbeddingSpec, EmbeddingState } from "./embedding/types.js";
 import FeaturesList from "./features/FeaturesList.svelte";
 import type { FeaturesListSpec, FeaturesListState } from "./features/types.js";
+import { isFeaturesColumn } from "./features/utils.js";
 import type { InstancesSpec } from "./instances/types.js";
+import type { ParallelCoordinatesSpec, ParallelCoordinatesState } from "./parallel_coordinates/types.js";
 import type { ChartSpec, ChartState } from "./spec/spec.js";
 
 export type ChartComponent = Component<ChartViewProps<any, any>, {}, "">;
@@ -91,6 +94,7 @@ registerChartType("builder", Builder);
 // Builtin chart types
 registerChartType("count-plot", CountPlot);
 registerChartType("embedding", Embedding);
+registerChartType("parallel-coordinates", ParallelCoordinates);
 registerChartType("instances", Instances);
 registerChartType("features-list", FeaturesList);
 registerChartType("predicates", Predicates);
@@ -106,10 +110,12 @@ export type BuiltinChartSpec =
   | InstancesSpec
   | FeaturesListSpec
   | MarkdownSpec
+  | ParallelCoordinatesSpec
   | PredicatesSpec;
 
 // State type for all builtin chart types
-export type BuiltinChartState = ChartState | EmbeddingState | CountPlotState | FeaturesListState | PredicatesState;
+export type BuiltinChartState =
+  ChartState | EmbeddingState | ParallelCoordinatesState | CountPlotState | FeaturesListState | PredicatesState;
 
 // Chart builders
 
@@ -359,15 +365,90 @@ registerChartBuilder({
     type: "embedding",
     title: "Embedding",
     data: {
-      // The builder passes undefined for the main table, so single-table specs stay
-      // clean (and filterFor(mainTable) is not accidentally triggered). When a
-      // non-default table is set, its id column must be set too, since it differs per table.
+      // The builder passes undefined for the main table, so single-table specs stay clean.
+      // When a non-default table is set, its id column must be set too, since it differs per table.
       ...(table != null ? { table, id: context.tables[table]?.id } : {}),
       x: x.name,
       y: y.name,
       text: text?.name,
       category: category?.name,
     },
+  }),
+});
+
+registerChartBuilder({
+  icon: "chart-parallel-coordinates",
+  description: "Create a parallel coordinates plot of multiple fields",
+  ui: [
+    { label: "Table", table: { key: "table" } }, //
+    { label: "Axes", fields: { key: "fields", types: ["number", "string", "Date"], required: true } }, //
+    { label: "Color", field: { key: "color", types: ["number", "string", "Date"] } },
+  ] as const,
+  create: ({ fields, color, table }): ParallelCoordinatesSpec | undefined => {
+    // A parallel coordinates plot needs at least two axes to be meaningful.
+    if (fields.length < 2) {
+      return undefined;
+    }
+    return {
+      type: "parallel-coordinates",
+      title: "Parallel Coordinates",
+      data: {
+        ...(table != null ? { from: table } : {}),
+        fields: fields.map((f) => f.name),
+        ...(color != null ? { color: color.name } : {}),
+        filter: "$filter",
+      },
+    };
+  },
+});
+
+registerChartBuilder({
+  icon: "chart-features-list",
+  description: "Create a searchable list of features with counts and cross-filtering",
+  ui: [
+    {
+      label: "Features Field",
+      details: "A list of strings, or a list of { feature, source?, index? } structs",
+      field: { key: "features", required: true, accept: isFeaturesColumn },
+    },
+    {
+      label: "Metadata Table",
+      details: "An optional table with one row per feature, providing descriptions and topics",
+      table: { key: "metadataTable", optional: true },
+    },
+    {
+      label: "Metadata Feature Field",
+      field: { key: "metadataFeature", types: ["string"], table: "metadataTable", required: true },
+    },
+    {
+      label: "Metadata Description Field",
+      field: { key: "metadataDescription", types: ["string"], table: "metadataTable" },
+    },
+    {
+      label: "Metadata Topics Field",
+      field: { key: "metadataTopics", types: ["string[]"], table: "metadataTable" },
+    },
+  ] as const,
+  create: ({
+    features,
+    metadataTable,
+    metadataFeature,
+    metadataDescription,
+    metadataTopics,
+  }): FeaturesListSpec | undefined => ({
+    type: "features-list",
+    title: "Features",
+    data: { features: features.name },
+    ...(metadataTable != null && metadataFeature != null
+      ? {
+          metadata: {
+            table: metadataTable,
+            feature: metadataFeature.name,
+            ...(metadataDescription != null ? { description: metadataDescription.name } : {}),
+            ...(metadataTopics != null ? { topics: metadataTopics.name } : {}),
+          },
+        }
+      : {}),
   }),
 });
 
