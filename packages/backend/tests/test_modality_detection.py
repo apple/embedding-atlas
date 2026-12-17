@@ -257,6 +257,20 @@ class TestToCanonicalText:
         assert result == ["1", "2.5", "True"]
         assert all(type(v) is str for v in result)
 
+    @pytest.mark.parametrize(
+        ("series", "expected"),
+        [
+            (pd.Series(["a", None], dtype="category"), ["a", "null"]),
+            (pd.Series([1, None], dtype="Int64"), ["1", "null"]),
+            (pd.Series([True, None], dtype="boolean"), ["True", "null"]),
+            (pl.Series(["a", None], dtype=pl.Enum(["a"])), ["a", "null"]),
+        ],
+        ids=["pandas-category", "pandas-Int64", "pandas-boolean", "polars-enum"],
+    )
+    def test_null_replaced_in_typed_column(self, series, expected):
+        result = _to_canonical_text(nw.from_native(series, series_only=True))
+        assert result == expected
+
 
 # ---------------------------------------------------------------------------
 # _to_canonical_binary
