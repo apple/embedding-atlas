@@ -386,7 +386,7 @@ def _infer_modality(series: nw.Series) -> str:
 
 def _to_canonical_text(series: nw.Series) -> list[str]:
     """Convert series to canonical text format: list[str] with nulls as 'null'."""
-    return series.fill_null("null").cast(nw.String).to_list()
+    return series.cast(nw.String).fill_null("null").to_list()
 
 
 def _to_canonical_binary(series: nw.Series) -> list[dict]:
