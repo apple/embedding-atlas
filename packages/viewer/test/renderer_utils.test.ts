@@ -34,6 +34,28 @@ describe("valueKind", () => {
     expect(valueKind("data:audio/wav;base64,abcd")).toBe("audio");
   });
 
+  it.each([
+    ["HTTP://example.com/Folder/clip.png?Key=AbC#Part", "link"],
+    ["hTtP://example.com/clip.wav", "link"],
+    ["HTTPS://example.com/Folder/clip.png?Key=AbC#Part", "link"],
+    ["hTtPs://example.com/clip.wav", "link"],
+    ["DATA:image/png;base64,abcd", "image"],
+    ["dAtA:ImAgE/pNg;base64,AbCd", "image"],
+    ["DATA:audio/wav;base64,abcd", "audio"],
+    ["dAtA:AuDiO/WaV;base64,AbCd", "audio"],
+  ])("detects a media URI with case-insensitive prefixes: %s", (value, expected) => {
+    expect(valueKind(value)).toBe(expected);
+  });
+
+  it.each([
+    "FTP://example.com/clip.png",
+    "xHTTPS://example.com/clip.png",
+    "DATA:imagex/png;base64,abcd",
+    "DATA:video/mp4;base64,abcd",
+  ])("keeps unsupported or misleading URI prefixes unclassified: %s", (value) => {
+    expect(valueKind(value)).toBeUndefined();
+  });
+
   it("detects raw base64-encoded media strings", () => {
     expect(valueKind(base64(padded(PNG_HEADER)))).toBe("image");
     expect(valueKind(base64(padded(WAV_HEADER)))).toBe("audio");

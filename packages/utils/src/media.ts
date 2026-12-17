@@ -14,7 +14,7 @@ function mediaToDataUrl(value: any, detectType: (bytes: Uint8Array, path?: strin
   }
   try {
     if (typeof value == "string") {
-      if (value.startsWith("data:") || value.startsWith("http://") || value.startsWith("https://")) {
+      if (/^(?:data:|https?:\/\/)/i.test(value)) {
         return value;
       } else if (looksLikeBase64(value)) {
         let type = detectType(base64DecodePrefix(value)) ?? "application/octet-stream";

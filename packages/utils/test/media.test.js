@@ -207,3 +207,37 @@ describe("audioToDataUrl", () => {
     );
   });
 });
+
+describe.each([
+  ["imageToDataUrl", imageToDataUrl],
+  ["audioToDataUrl", audioToDataUrl],
+])("%s URI schemes", (_, convert) => {
+  it.each([
+    ["https:", "HTTPS://example.com/Folder/clip.png?Key=AbC#Part"],
+    ["https:", "hTtPs://example.com/clip.wav"],
+    ["http:", "HTTP://example.com/clip.png"],
+    ["http:", "hTtP://example.com/clip.wav"],
+    ["data:", "DATA:image/png;base64," + base64(PNG_HEADER)],
+    ["data:", "dAtA:audio/wav;base64," + base64(WAV_HEADER)],
+  ])("preserves a %s URI: %s", (scheme, value) => {
+    expect(new URL(value).protocol).toBe(scheme);
+    expect(convert(value)).toBe(value);
+  });
+
+  it("keeps passing through lowercase URI schemes", () => {
+    for (let value of [
+      "https://example.com/clip.png",
+      "http://example.com/clip.wav",
+      "data:image/png;base64," + base64(PNG_HEADER),
+    ]) {
+      expect(convert(value)).toBe(value);
+    }
+  });
+
+  it.each(["FTP://example.com/clip.png", "FiLe:///clip.wav"])(
+    "keeps unsupported URI schemes unconverted: %s",
+    (value) => {
+      expect(convert(value)).toBeNull();
+    },
+  );
+});
