@@ -173,12 +173,19 @@ function symlogTicks(domain: number[], constant: number, count?: number | undefi
   let min = domain[0];
   let max = domain[1];
 
-  if ((min > 0 && max > 0 && min / max > 0.5) || (min < 0 && max < 0 && max / min > 0.5)) {
+  let start = constant * 2;
+  let threshold = constant * 5;
+  // Use linear ticks when the domain is effectively linear: either both ends are near each other on
+  // one side, or the whole domain lies within the linear region [-threshold, threshold]. In the latter
+  // case the log-spaced ticks below would produce no tick at all (or only zero), leaving the axis empty.
+  if (
+    (min > 0 && max > 0 && min / max > 0.5) ||
+    (min < 0 && max < 0 && max / min > 0.5) ||
+    (min >= -threshold && max <= threshold)
+  ) {
     return d3.scaleLinear().domain([min, max]).ticks(count);
   }
 
-  let start = constant * 2;
-  let threshold = constant * 5;
   if (min < -threshold && max > threshold) {
     count = Math.ceil(count / 2);
   }
