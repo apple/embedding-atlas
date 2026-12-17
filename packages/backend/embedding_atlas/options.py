@@ -56,6 +56,12 @@ class EmbeddingAtlasOptions(TypedDict, total=False):
     stop_words:
         Stop words for automatic label generation.
 
+    label_density_threshold:
+        The density threshold for automatic label generation, relative to the densest cluster
+        (a number between 0 and 1, default 0.005). Clusters whose density is below this fraction
+        of the densest cluster's density get no label. Lower values label more of the smaller clusters,
+        which is useful for large datasets.
+
     point_size:
         Override the default point size for the embedding view.
 
@@ -93,6 +99,7 @@ class EmbeddingAtlasOptions(TypedDict, total=False):
 
     labels: list[dict] | Literal["automatic", "disabled"] | None
     stop_words: list[str] | None
+    label_density_threshold: float | None
 
     initial_state: dict | None
 
@@ -167,6 +174,20 @@ def make_embedding_atlas_props(**options: Unpack[EmbeddingAtlasOptions]) -> dict
     elif labels is not None:
         set_prop("embeddingViewLabels", _normalize_labels(labels))
     set_prop("embeddingViewConfig.autoLabelStopWords", options.get("stop_words"))
+    label_density_threshold = options.get("label_density_threshold")
+    if label_density_threshold is not None:
+        if (
+            isinstance(label_density_threshold, bool)
+            or not isinstance(label_density_threshold, (int, float))
+            or not 0 <= label_density_threshold <= 1
+        ):
+            raise ValueError(
+                f"Invalid label_density_threshold {label_density_threshold!r}, expected a number between 0 and 1"
+            )
+        set_prop(
+            "embeddingViewConfig.autoLabelDensityThreshold",
+            float(label_density_threshold),
+        )
 
     # Default charts config / category
     default_charts_config = options.get("default_charts_config")

@@ -86,6 +86,10 @@ class EmbeddingAtlasWidget(anywidget.AnyWidget):
             stop_words:
                 Stop words for automatic label generation.
 
+            label_density_threshold:
+                The density threshold for automatic labels, relative to the densest cluster
+                (between 0 and 1, default 0.005). Lower values add labels for smaller clusters.
+
             point_size:
                 Override the default point size for the embedding view.
 
