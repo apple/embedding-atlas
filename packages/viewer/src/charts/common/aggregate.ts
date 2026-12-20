@@ -3,7 +3,7 @@
 import type { Coordinator } from "@uwdata/mosaic-core";
 import * as SQL from "@uwdata/mosaic-sql";
 
-import { isFloatingPointDBType } from "../../utils/db_types.js";
+import { isEnumDBType, isFloatingPointDBType } from "../../utils/db_types.js";
 import { inferBinning, inferTimeBinning, type Binning } from "./binning.js";
 import type { ScaleConfig, ScaleType } from "./types.js";
 
@@ -182,7 +182,7 @@ export async function computeFieldStats(
   }
 
   // Nominal types
-  if (nominalTypes.has(columnType)) {
+  if (nominalTypes.has(columnType) || isEnumDBType(columnType)) {
     let fieldExpr = SQL.cast(field, "TEXT");
 
     let levels: any[] = Array.from(

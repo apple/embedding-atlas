@@ -67,4 +67,12 @@ describe("jsTypeFromDBType", () => {
     // Arrays of decimals are not plain numeric scalars and have no JS array type here.
     expect(jsTypeFromDBType("DECIMAL(18,3)[]")).toBe(null);
   });
+
+  test("classifies ENUM types as string", () => {
+    // DuckDB reports ENUM types with their levels; pandas categorical columns arrive this way.
+    expect(jsTypeFromDBType("ENUM('a', 'b')")).toBe("string");
+    expect(jsTypeFromDBType("ENUM('x')")).toBe("string");
+    // A list of ENUM values is not a plain string.
+    expect(jsTypeFromDBType("ENUM('a', 'b')[]")).toBe(null);
+  });
 });

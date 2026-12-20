@@ -48,4 +48,18 @@ describe("computeFieldStats", () => {
       expect(stats?.temporal?.hasTimezone, type).toBe(false);
     }
   });
+  test("treats ENUM columns as nominal", async () => {
+    // Pandas categorical columns arrive in DuckDB as ENUM types that list their levels.
+    let coordinator: any = {
+      query: async (query: any) => {
+        if (query.type == "DESCRIBE_QUERY") {
+          return { get: () => ({ column_type: "ENUM('a', 'b')" }) };
+        }
+        let rows = [{ value: "a", count: 2, otherCount: 0, numOtherLevels: 0 }];
+        return { get: () => rows[0], [Symbol.iterator]: () => rows[Symbol.iterator]() };
+      },
+    };
+    let stats = await computeFieldStats(coordinator, "data", SQL.column("category"));
+    expect(stats?.kind).toBe("nominal");
+  });
 });
