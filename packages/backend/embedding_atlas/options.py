@@ -1,6 +1,7 @@
 # Copyright (c) 2025 Apple Inc. Licensed under MIT License.
 
 import copy
+import math
 from typing import Literal, TypedDict, Unpack
 
 
@@ -102,10 +103,19 @@ class EmbeddingAtlasOptions(TypedDict, total=False):
 LABELS_KEYWORDS = ("automatic", "disabled")
 
 
+def _is_missing(value) -> bool:
+    return value is None or (isinstance(value, float) and math.isnan(value))
+
+
 def _normalize_labels(labels: list[dict]) -> list[dict]:
-    """Accept ``text`` as an alias of ``content`` (the label text), for label files written for older versions."""
+    """Accept ``text`` as an alias of ``content`` (the label text), for label files written for older versions.
+
+    Fields with missing values are dropped: a labels CSV with an empty optional cell (``level`` or
+    ``priority``) loads as NaN, which is not valid JSON.
+    """
     result = []
     for label in labels:
+        label = {k: v for k, v in label.items() if not _is_missing(v)}
         if "content" not in label and "text" in label:
             label = {k: v for k, v in label.items() if k != "text"} | {
                 "content": label["text"]
