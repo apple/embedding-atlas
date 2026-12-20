@@ -59,6 +59,12 @@ export function inferBinning(
     }
   }
 
+  if (!(max > min)) {
+    // A constant field: a zero-width domain gives d3 one tick, so the bin size would be NaN (or 0)
+    // and every row would land in the null bin. Widen it as the color scale's constant bin does.
+    [min, max] = scaleType == "log" ? [min / 2, max * 2] : [min - 1, max + 1];
+  }
+
   let desiredCount = options.desiredCount ?? 5;
 
   switch (scaleType) {
