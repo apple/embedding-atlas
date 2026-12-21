@@ -12,7 +12,7 @@ import pandas as pd
 import polars as pl
 import pytest
 from embedding_atlas.embedding import create_embedder
-from embedding_atlas.projection import _run_umap, compute_projection
+from embedding_atlas.projection import _run_umap, _scale_block, compute_projection
 from PIL import Image
 
 NUM_SAMPLES = 30
@@ -451,3 +451,143 @@ def test_vector_polars(vector_pl, cache_root):
     assert isinstance(result, pl.DataFrame)
     assert "projection_x" in result.columns
     assert len(result) == NUM_SAMPLES
+
+
+# ---------------------------------------------------------------------------
+# Multiple input columns
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture()
+def mixed_df():
+    rng = np.random.RandomState(7)
+    return pd.DataFrame(
+        {
+            "text": [f"sentence {i}" for i in range(NUM_SAMPLES)],
+            "vec": [
+                rng.randn(EMBEDDING_DIM).astype(np.float32) for _ in range(NUM_SAMPLES)
+            ],
+            "age": rng.randint(18, 90, NUM_SAMPLES),
+            "score": rng.randn(NUM_SAMPLES),
+        }
+    )
+
+
+def test_multiple_columns(mixed_df, cache_root):
+    result = compute_projection(
+        mixed_df,
+        inputs=["text", "vec", "age", "score"],
+        embedder=_fake_embedder,
+        cache_root=cache_root,
+    )
+    assert len(result) == NUM_SAMPLES
+    assert np.isfinite(result["projection_x"]).all()
+    assert len(result["neighbors"][0]["ids"]) > 0
+
+
+def test_single_scalar_column(mixed_df, cache_root):
+    with pytest.raises(ValueError, match="fewer than two dimensions"):
+        compute_projection(mixed_df, inputs="age", cache_root=cache_root)
+
+
+def test_modality_list(mixed_df, cache_root):
+    result = compute_projection(
+        mixed_df,
+        inputs=["vec", "age"],
+        modality=["vector", "scalar"],
+        cache_root=cache_root,
+    )
+    assert len(result) == NUM_SAMPLES
+
+
+def test_modality_list_length_mismatch(mixed_df, cache_root):
+    with pytest.raises(ValueError, match="2 input columns"):
+        compute_projection(
+            mixed_df,
+            inputs=["vec", "age"],
+            modality=["vector"],
+            cache_root=cache_root,
+        )
+
+
+def test_empty_inputs(mixed_df, cache_root):
+    with pytest.raises(ValueError, match="at least one column"):
+        compute_projection(mixed_df, inputs=[], cache_root=cache_root)
+
+
+def test_explicit_model_rejects_mixed_embedded_modalities(
+    mixed_df, image_df, cache_root
+):
+    df = pd.concat([mixed_df, image_df], axis=1)
+    with pytest.raises(ValueError, match="one modality"):
+        compute_projection(
+            df,
+            inputs=["text", "image"],
+            embedder=_fake_embedder,
+            cache_root=cache_root,
+        )
+
+
+def test_constant_column_is_skipped(mixed_df, cache_root):
+    mixed_df["constant"] = 5.0
+    result = compute_projection(
+        mixed_df, inputs=["vec", "constant"], cache_root=cache_root
+    )
+    assert np.isfinite(result["projection_x"]).all()
+
+
+def test_all_constant_columns(mixed_df, cache_root):
+    mixed_df["constant"] = 5.0
+    with pytest.raises(ValueError, match="fewer than two dimensions"):
+        compute_projection(
+            mixed_df, inputs=["constant", "constant"], cache_root=cache_root
+        )
+
+
+def test_embeddings_are_cached_per_column(mixed_df, cache_root):
+    calls = []
+
+    async def counting_embedder(batch, *, model, embedder_args):
+        calls.append(len(batch))
+        return await _fake_embedder(batch, model=model, embedder_args=embedder_args)
+
+    for inputs in (["text", "age"], ["text", "score"]):
+        compute_projection(
+            mixed_df,
+            inputs=inputs,
+            embedder=counting_embedder,
+            cache_root=cache_root,
+        )
+    assert sum(calls) == NUM_SAMPLES
+
+
+class TestScaleBlock:
+    def test_unit_total_variance(self):
+        rng = np.random.RandomState(0)
+        for modality, values in [
+            ("scalar", rng.randn(100, 1) * 1000),
+            ("vector", rng.randn(100, 512) * 3),
+        ]:
+            scaled = _scale_block(values, modality)
+            assert scaled.var(axis=0).sum() == pytest.approx(1.0)
+            assert scaled.mean(axis=0) == pytest.approx(0.0, abs=1e-9)
+
+    def test_vector_rows_are_normalized_before_scaling(self):
+        values = np.array([[1.0, 0.0], [10.0, 0.0], [0.0, 1.0], [0.0, 10.0]])
+        scaled = _scale_block(values, "vector")
+        assert scaled[0] == pytest.approx(scaled[1])
+        assert scaled[2] == pytest.approx(scaled[3])
+
+    def test_scalar_outliers_are_clipped(self):
+        values = np.concatenate([np.linspace(0, 1, 199), [1e6]]).reshape(-1, 1)
+        scaled = _scale_block(values, "scalar")
+        assert np.abs(scaled).max() < 3
+
+    def test_missing_values_use_the_column_mean(self):
+        values = np.array([[0.0], [np.nan], [2.0]])
+        scaled = _scale_block(values, "scalar")
+        assert scaled[1, 0] == pytest.approx(0.0)
+
+    def test_constant_block(self):
+        assert _scale_block(np.ones((10, 3)), "vector") is None
+        assert _scale_block(np.full((10, 1), np.nan), "scalar") is None

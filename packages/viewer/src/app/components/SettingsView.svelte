@@ -9,6 +9,7 @@
   import Button from "../../widgets/Button.svelte";
   import CheckBox from "../../widgets/CheckBox.svelte";
   import DisclosureButton from "../../widgets/DisclosureButton.svelte";
+  import Input from "../../widgets/Input.svelte";
   import NumberInput from "../../widgets/NumberInput.svelte";
   import SegmentedControl from "../../widgets/SegmentedControl.svelte";
   import Select from "../../widgets/Select.svelte";
@@ -17,6 +18,8 @@
   import { defaultModels } from "../../inference/model_config_store.js";
   import { inferProvider } from "../../inference/resolve.js";
   import { jsTypeFromDBType } from "../../utils/database.js";
+  import { embeddingInputKind } from "../../utils/db_types.js";
+  import type { BlockKind } from "../block_scaling.js";
   import { DEFAULT_UMAP_OPTIMIZER, type UMAPOptimizer } from "../umap_optimizer.js";
 
   // Fallbacks when the user clears the model field on confirm.
@@ -31,31 +34,40 @@
           precomputed: { x: string; y: string; neighbors?: string };
         }
       | {
-          compute: {
-            column: string;
-            type: "text" | "image";
-            model: string;
-            umapOptions?: UMAPOptions;
-          };
+          compute:
+            | {
+                column: string;
+                type: "text" | "image";
+                model: string;
+                umapOptions?: UMAPOptions;
+              }
+            | {
+                columns: { name: string; kind: BlockKind }[];
+                type: "vector";
+                umapOptions?: UMAPOptions;
+              };
         };
   }
 
   interface Props {
     columns: { column_name: string; column_type: string }[];
+    detectContentType: (column: string) => Promise<"text" | "image">;
     onConfirm: (value: Settings) => void;
   }
 
-  let { columns, onConfirm }: Props = $props();
+  let { columns, detectContentType, onConfirm }: Props = $props();
 
-  let embeddingMode = $state<"precomputed" | "from-text" | "from-image" | "none">("precomputed");
+  let embeddingMode = $state<"precomputed" | "from-content" | "from-embedding" | "none">("precomputed");
 
   let textColumn: string | undefined = $state(undefined);
 
   let embeddingXColumn: string | undefined = $state(undefined);
   let embeddingYColumn: string | undefined = $state(undefined);
   let embeddingNeighborsColumn: string | undefined = $state(undefined);
-  let embeddingTextColumn: string | undefined = $state(undefined);
-  let embeddingImageColumn: string | undefined = $state(undefined);
+  let embeddingContentColumn: string | undefined = $state(undefined);
+  let embeddingContentType = $state<"text" | "image">("text");
+  let embeddingVectorColumns: string[] = $state([]);
+  let vectorColumnFilter = $state("");
 
   // Per-file model picks. Initialised once from the global default; edits stay local —
   // we don't want a per-file pick to silently overwrite the user's saved default.
@@ -78,16 +90,32 @@
 
   let numericalColumns = $derived(columns.filter((x) => jsTypeFromDBType(x.column_type) == "number"));
   let stringColumns = $derived(columns.filter((x) => jsTypeFromDBType(x.column_type) == "string"));
+  let vectorColumns = $derived(columns.filter((x) => embeddingInputKind(x.column_type) != null));
+  let filteredVectorColumns = $derived(
+    vectorColumns.filter((x) => x.column_name.toLowerCase().includes(vectorColumnFilter.trim().toLowerCase())),
+  );
+  let contentColumns = $derived(columns.filter((x) => embeddingInputKind(x.column_type) == null));
 
   // Provider that the currently selected embedding model routes to, so we can surface
   // the relevant connection settings (e.g. OpenAI endpoint / API key) inline.
-  let activeModel = $derived(embeddingMode === "from-image" ? embeddingImageModel : embeddingTextModel);
+  let activeModel = $derived(embeddingContentType === "image" ? embeddingImageModel : embeddingTextModel);
   let activeProvider = $derived(activeModel.trim() === "" ? null : inferProvider(activeModel.trim()));
+
+  function setContentColumn(column: string | undefined) {
+    embeddingContentColumn = column;
+    if (column != undefined) {
+      detectContentType(column).then((type) => {
+        if (embeddingContentColumn == column) {
+          embeddingContentType = type;
+        }
+      });
+    }
+  }
 
   $effect.pre(() => {
     let c = textColumn;
-    if (untrack(() => embeddingTextColumn == undefined)) {
-      embeddingTextColumn = c;
+    if (untrack(() => embeddingContentColumn == undefined)) {
+      setContentColumn(c);
     }
   });
 
@@ -102,19 +130,15 @@
         },
       };
     }
-    if (embeddingMode == "from-text" && embeddingTextColumn != undefined) {
-      let model = embeddingTextModel.trim();
-      if (model == "") {
-        model = DEFAULT_TEXT_MODEL;
-      }
-      value.embedding = { compute: { column: embeddingTextColumn, type: "text", model: model, umapOptions } };
+    if (embeddingMode == "from-content" && embeddingContentColumn != undefined) {
+      let type = embeddingContentType;
+      let model = activeModel.trim() || (type == "text" ? DEFAULT_TEXT_MODEL : DEFAULT_IMAGE_MODEL);
+      value.embedding = { compute: { column: embeddingContentColumn, type, model, umapOptions } };
     }
-    if (embeddingMode == "from-image" && embeddingImageColumn != undefined) {
-      let model = embeddingImageModel.trim();
-      if (model == "") {
-        model = DEFAULT_IMAGE_MODEL;
-      }
-      value.embedding = { compute: { column: embeddingImageColumn, type: "image", model: model, umapOptions } };
+    if (embeddingMode == "from-embedding" && embeddingVectorColumns.length > 0) {
+      let kinds = new Map(vectorColumns.map((x) => [x.column_name, embeddingInputKind(x.column_type)!]));
+      let selected = embeddingVectorColumns.map((name) => ({ name, kind: kinds.get(name)! }));
+      value.embedding = { compute: { columns: selected, type: "vector", umapOptions } };
     }
     onConfirm?.(value);
   }
@@ -146,9 +170,10 @@
     <!-- Embedding Config -->
     <h2 class="text-slate-500 dark:text-slate-500">Embedding View (optional)</h2>
     <p class="text-sm text-slate-400 dark:text-slate-600">
-      To enable the embedding view, you can either (a) pick a pair of pre-computed X and Y columns; or (b) pick a text
-      column and compute the embedding projection in browser. For large data, it's recommended to pre-compute the
-      embedding and its 2D projection.
+      To enable the embedding view, pick (a) a pair of pre-computed X and Y columns; (b) a text or image column to embed
+      in the browser; or (c) one or more embedding or numeric columns to project. Several columns are scaled so that
+      each has an equal share of the distances. For large data, it's recommended to pre-compute the embedding and its 2D
+      projection.
     </p>
     <div class="flex items-start">
       <SegmentedControl
@@ -156,8 +181,8 @@
         onChange={(v) => (embeddingMode = v as any)}
         options={[
           { value: "precomputed", label: "Pre-computed" },
-          { value: "from-text", label: "From Text" },
-          { value: "from-image", label: "From Image" },
+          { value: "from-content", label: "From Text/Image" },
+          { value: "from-embedding", label: "From Embedding" },
           { value: "none", label: "None" },
         ]}
       />
@@ -204,39 +229,36 @@
           {`{ "ids": [n1, n2, ...], "distances": [d1, d2, ...] }`}
         </code>. IDs should be zero-based row indices.
       </p>
-    {:else if embeddingMode == "from-text"}
+    {:else if embeddingMode == "from-content"}
       <div class="w-full flex flex-row items-center">
-        <div class="w-[6rem] dark:text-slate-400">Text</div>
+        <div class="w-[6rem] dark:text-slate-400">Column</div>
         <Select
           class="flex-1 min-w-0"
-          value={embeddingTextColumn}
-          onChange={(v) => (embeddingTextColumn = v)}
+          value={embeddingContentColumn}
+          onChange={setContentColumn}
           options={[
             { value: undefined, label: "(none)" },
-            ...stringColumns.map((x) => ({ value: x.column_name, label: `${x.column_name} (${x.column_type})` })),
+            ...contentColumns.map((x) => ({ value: x.column_name, label: `${x.column_name} (${x.column_type})` })),
           ]}
         />
       </div>
-    {:else if embeddingMode == "from-image"}
       <div class="w-full flex flex-row items-center">
-        <div class="w-[6rem] dark:text-slate-400">Image</div>
+        <div class="w-[6rem] dark:text-slate-400">Type</div>
         <Select
           class="flex-1 min-w-0"
-          value={embeddingImageColumn}
-          onChange={(v) => (embeddingImageColumn = v)}
+          value={embeddingContentType}
+          onChange={(v) => (embeddingContentType = v)}
           options={[
-            { value: undefined, label: "(none)" },
-            ...columns.map((x) => ({ value: x.column_name, label: `${x.column_name} (${x.column_type})` })),
+            { value: "text", label: "Text" },
+            { value: "image", label: "Image" },
           ]}
         />
       </div>
-    {/if}
-    {#if embeddingMode == "from-text" || embeddingMode == "from-image"}
       <!-- Model -->
       <div class="w-full flex flex-row items-start">
         <div class="w-[6rem] dark:text-slate-400 mt-1">Model</div>
         <div class="flex-1 min-w-0">
-          {#if embeddingMode == "from-text"}
+          {#if embeddingContentType == "text"}
             <ModelNameInput bind:value={embeddingTextModel} modality="text" />
           {:else}
             <ModelNameInput bind:value={embeddingImageModel} modality="image" />
@@ -247,6 +269,45 @@
       {#if activeProvider != null}
         <ProviderConfigForm providerType={activeProvider} />
       {/if}
+    {:else if embeddingMode == "from-embedding"}
+      <div class="w-full flex flex-row items-start">
+        <div class="w-[6rem] dark:text-slate-400 mt-1">Columns</div>
+        <div class="flex-1 min-w-0 flex flex-col gap-1">
+          {#if vectorColumns.length > 8}
+            <div class="flex flex-row items-center gap-2">
+              <Input
+                type="search"
+                className="flex-1 min-w-0"
+                placeholder="Filter columns"
+                bind:value={vectorColumnFilter}
+              />
+              <span class="text-sm text-slate-400 dark:text-slate-500 whitespace-nowrap">
+                {embeddingVectorColumns.length} of {vectorColumns.length} selected
+              </span>
+            </div>
+          {/if}
+          <div class="max-h-48 overflow-y-auto">
+            {#each filteredVectorColumns as x (x.column_name)}
+              <CheckBox
+                label="{x.column_name} ({x.column_type})"
+                bind:checked={
+                  () => embeddingVectorColumns.includes(x.column_name),
+                  (checked) =>
+                    (embeddingVectorColumns = checked
+                      ? [...embeddingVectorColumns, x.column_name]
+                      : embeddingVectorColumns.filter((name) => name != x.column_name))
+                }
+              />
+            {:else}
+              <div class="mt-1 text-slate-400 dark:text-slate-500">
+                {vectorColumns.length == 0 ? "No numeric or vector columns" : "No matching columns"}
+              </div>
+            {/each}
+          </div>
+        </div>
+      </div>
+    {/if}
+    {#if embeddingMode == "from-content" || embeddingMode == "from-embedding"}
       <!-- UMAP settings -->
       <DisclosureButton label="UMAP Settings" class="mt-1">
         <div class="w-full flex flex-row items-center">

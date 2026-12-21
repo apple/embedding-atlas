@@ -18,7 +18,7 @@
   import { downloadBuffer } from "../utils/download.js";
   import { exportMosaicSelection, type ExportFormat } from "../utils/mosaic_exporter.js";
   import { getQueryPayload, setQueryPayload } from "../utils/query_payload.js";
-  import { computeProjection } from "./compute_projection.js";
+  import { computeProjection, computeVectorProjection, detectContentType } from "./compute_projection.js";
   import { importDataTable } from "./import_data.js";
   import { Logger } from "./logging.js";
 
@@ -107,26 +107,27 @@
       }
 
       if (spec.embedding != null && "compute" in spec.embedding) {
-        let input = spec.embedding.compute.column;
-        let type = spec.embedding.compute.type;
-        let model = spec.embedding.compute.model;
-        let x = input + "_proj_x";
-        let y = input + "_proj_y";
+        let compute = spec.embedding.compute;
+        let name = compute.type == "vector" ? compute.columns.map((c) => c.name).join("_") : compute.column;
+        let x = name + "_proj_x";
+        let y = name + "_proj_y";
         let msg = logger.info(`Embedding: Initialize`);
-        await computeProjection({
+        let common = {
           coordinator: coordinator,
           table: "dataset",
           idColumn: "__row_index__",
-          dataColumn: input,
-          type: type,
           xColumn: x,
           yColumn: y,
-          model: model,
-          umapOptions: spec.embedding.compute.umapOptions,
-          callback: (message, progress) => {
+          umapOptions: compute.umapOptions,
+          callback: (message: string, progress?: number) => {
             msg.update({ text: `Embedding: ${message}`, progress: progress });
           },
-        });
+        };
+        if (compute.type == "vector") {
+          await computeVectorProjection({ ...common, columns: compute.columns });
+        } else {
+          await computeProjection({ ...common, dataColumn: compute.column, type: compute.type, model: compute.model });
+        }
         projectionColumns = { x, y };
       }
 
@@ -197,7 +198,11 @@
           </div>
         </div>
       {:else if stage == "columns"}
-        <SettingsView columns={describe} onConfirm={(settings) => loadSettings(settings)} />
+        <SettingsView
+          columns={describe}
+          detectContentType={(column) => detectContentType(coordinator, "dataset", column)}
+          onConfirm={(settings) => loadSettings(settings)}
+        />
       {:else if stage == "messages"}
         <MessagesView messages={$messages} />
       {/if}

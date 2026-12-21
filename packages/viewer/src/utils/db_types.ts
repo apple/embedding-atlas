@@ -32,6 +32,15 @@ export function jsTypeFromDBType(dbType: string): JSType | null {
   }
 }
 
+/** Returns how a column can be an embedding input: a numeric scalar, a numeric list/array, or neither. */
+export function embeddingInputKind(dbType: string): "scalar" | "vector" | null {
+  if (jsTypeFromDBType(dbType) == "number") {
+    return "scalar";
+  }
+  let element = dbType.match(/^(.+)\[\d*\]$/)?.[1];
+  return element != undefined && jsTypeFromDBType(element) == "number" ? "vector" : null;
+}
+
 /**
  * Returns true if the DuckDB type is a floating-point or decimal type (as opposed
  * to an integer type). Used to decide whether a low-cardinality numeric column

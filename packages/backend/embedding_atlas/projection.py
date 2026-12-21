@@ -20,8 +20,8 @@ DEFAULT_MAX_CONCURRENCY = 8
 def compute_projection(
     data_frame: IntoDataFrameT,
     *,
-    inputs: str,
-    modality: str = "auto",
+    inputs: str | list[str],
+    modality: str | list[str] = "auto",
     x: str = "projection_x",
     y: str = "projection_y",
     neighbors: str | None = "neighbors",
@@ -34,11 +34,20 @@ def compute_projection(
     cache_root: str | Path | None = None,
 ) -> IntoDataFrameT:
     """
-    Compute embeddings and generate 2D projections for a DataFrame column.
+    Compute embeddings and generate 2D projections for one or more DataFrame columns.
 
     This is a unified entry point that auto-detects the modality of the input
-    data (text, image, audio, or vector) and delegates to the appropriate
-    projection function.
+    data (text, image, audio, vector, or scalar) and delegates to the
+    appropriate projection function.
+
+    With more than one input column (or a single scalar column), each column
+    becomes one block: text, image, and audio columns are embedded, vector rows
+    are L2-normalized, and scalars are clipped to their 1st-99th percentile.
+    Each block is then centered and scaled to unit total variance, so that
+    every column contributes equally to the distances, and the blocks are
+    concatenated. UMAP runs on the result with the Euclidean metric unless
+    ``umap_args`` sets another metric. For custom weighting, concatenate the
+    columns yourself and pass the result as a single vector column.
 
     Note: This function cannot be called from within a running async event loop
     (e.g. Jupyter notebooks). Use ``async_compute_projection`` instead.
@@ -46,9 +55,11 @@ def compute_projection(
     Args:
         data_frame: DataFrame containing the data to process. Accepts any
             narwhals-compatible frame (pandas, Polars, cuDF, Modin, etc.).
-        inputs: str, column name containing the data to embed/project.
-        modality: str, the type of data in the inputs column. One of
-            'text', 'image', 'audio', 'vector', or 'auto' (auto-detect).
+        inputs: str or list of str, the column(s) containing the data to
+            embed/project.
+        modality: str or list of str, the type of data in the input column(s).
+            One of 'text', 'image', 'audio', 'vector', 'scalar', or 'auto'
+            (auto-detect). A list gives one modality per input column.
         x: str, column name where the UMAP X coordinates will be stored.
         y: str, column name where the UMAP Y coordinates will be stored.
         neighbors: str or None, column name where nearest neighbor indices
@@ -63,6 +74,8 @@ def compute_projection(
               and must return an ndarray of shape ``(batch_size, embedding_dim)``.
             - None (default): auto-selects 'sentence-transformers' for text,
               'transformers' for image/audio.
+            An explicit embedder or model requires that all embedded columns
+            have the same modality.
         model: str or None, name of the embedding model.
         batch_size: int or None, batch size for processing.
         max_concurrency: int or None, maximum number of concurrent batches.
@@ -94,11 +107,22 @@ def compute_projection(
     )
 
 
+EMBEDDED_MODALITIES = ("text", "image", "audio")
+MODALITIES = (*EMBEDDED_MODALITIES, "vector", "scalar")
+
+
+@dataclass
+class _Input:
+    column: str
+    modality: str
+    canonical: list | np.ndarray
+
+
 async def async_compute_projection(
     data_frame: IntoDataFrameT,
     *,
-    inputs: str,
-    modality: str = "auto",
+    inputs: str | list[str],
+    modality: str | list[str] = "auto",
     x: str = "projection_x",
     y: str = "projection_y",
     neighbors: str | None = "neighbors",
@@ -121,97 +145,50 @@ async def async_compute_projection(
     See ``compute_projection`` for full argument documentation.
     """
     nw_frame = nw.from_native(data_frame, eager_only=True)
-    series = nw_frame[inputs]
-    embedder_args = embedder_args or {}
-    umap_args = umap_args or {}
-
-    # 1. Infer modality
-    if modality == "auto":
-        modality = _infer_modality(series)
-        logger.info("Auto-detected modality: %s", modality)
-
-    # 2. Convert inputs to canonical format
-    if modality == "text":
-        canonical = _to_canonical_text(series)
-    elif modality in ("image", "audio"):
-        canonical = _to_canonical_binary(series)
-    elif modality == "vector":
-        canonical = _to_canonical_vector(series)
-    else:
+    columns = [inputs] if isinstance(inputs, str) else list(inputs)
+    if len(columns) == 0:
+        raise ValueError("inputs must name at least one column")
+    modalities = [modality] * len(columns) if isinstance(modality, str) else modality
+    if len(modalities) != len(columns):
         raise ValueError(
-            f"Unknown modality: {modality}. Must be one of: text, image, audio, vector, auto"
+            f"Got {len(modalities)} modalities for {len(columns)} input columns"
         )
 
-    # 3. Resolve embedder (not needed for vector modality)
-    embedder_max_concurrency: int | None = None
-    if modality == "vector":
-        embedder_name = None
-    else:
-        if callable(embedder):
-            embedder_name = getattr(embedder, "__name__", type(embedder).__name__)
-        else:
-            if embedder is None:
-                embedder = _default_embedder(modality)
-            elif embedder == "sentence_transformers":
-                embedder = "sentence-transformers"
-
-            if embedder in ("sentence-transformers", "transformers"):
-                embedder_max_concurrency = 1
-
-            embedder_name = embedder
-
-    if max_concurrency is None:
-        max_concurrency = DEFAULT_MAX_CONCURRENCY
-    if embedder_max_concurrency is not None:
-        max_concurrency = min(embedder_max_concurrency, max_concurrency)
-
-    cache_key = {
-        "version": 2,
-        "inputs": canonical,
-        "modality": modality,
-        "embedder": embedder_name,
-        "model": model,
-        "umap_args": umap_args,
-        "embedder_args": _caching_embedder_args(embedder_args),
-    }
-
-    async def run() -> Projection:
-        if modality == "vector":
-            embedding = np.array(canonical).astype(np.float32)
-        else:
-            if callable(embedder):
-                embed_fn = embedder
-            elif embedder is not None:
-                embed_fn = create_embedder(
-                    embedder,
-                    modality=modality,
-                    model=model,
-                    embedder_args=embedder_args,
-                )
-            else:
-                raise RuntimeError("unreachable")
-            embedding = await _run_embedding(
-                embed_fn,
-                canonical,
-                model=model,
-                embedder_args=embedder_args,
-                batch_size=batch_size,
-                max_concurrency=max_concurrency,
-            )
-
-        return _run_umap(embedding, umap_args=umap_args)
-
-    proj = await async_file_cache_value(
-        cache_key,
-        run,
-        scope="compute_projection",
-        serializer=Projection.serialize,
-        deserializer=Projection.deserialize,
-        callback=lambda cache_path: print(
-            "Using cached projection from " + str(cache_path)
-        ),
-        cache_root=cache_root,
+    sources = [
+        _resolve_input(column, nw_frame[column], m)
+        for column, m in zip(columns, modalities)
+    ]
+    embed = _EmbedOptions(
+        embedder=embedder,
+        model=model,
+        batch_size=batch_size,
+        max_concurrency=max_concurrency,
+        embedder_args=embedder_args or {},
     )
+    umap_args = umap_args or {}
+
+    if len(sources) == 1 and sources[0].modality != "scalar":
+        proj = await _project_single(
+            sources[0],
+            embed=embed,
+            umap_args=umap_args,
+            cache_root=cache_root,
+        )
+    else:
+        embedded_modalities = {
+            s.modality for s in sources if s.modality in EMBEDDED_MODALITIES
+        }
+        if len(embedded_modalities) > 1 and (embedder is not None or model is not None):
+            raise ValueError(
+                "An explicit embedder or model needs all embedded input columns to "
+                f"have one modality, got: {', '.join(sorted(embedded_modalities))}"
+            )
+        proj = await _project_blocks(
+            sources,
+            embed=embed,
+            umap_args=umap_args,
+            cache_root=cache_root,
+        )
 
     # Create a new data frame with the columns from the original, and add proj columns to it.
     backend = nw.get_native_namespace(nw_frame)
@@ -231,6 +208,210 @@ async def async_compute_projection(
             )
         )
     return nw.to_native(nw_frame.with_columns(new_columns))
+
+
+def _resolve_input(column: str, series: nw.Series, modality: str) -> _Input:
+    if modality == "auto":
+        modality = _infer_modality(series)
+        logger.info("Auto-detected modality of %s: %s", column, modality)
+
+    if modality == "text":
+        canonical = _to_canonical_text(series)
+    elif modality in ("image", "audio"):
+        canonical = _to_canonical_binary(series)
+    elif modality == "vector":
+        canonical = _to_canonical_vector(series)
+    elif modality == "scalar":
+        canonical = series.cast(nw.Float64).to_numpy().astype(np.float64)
+    else:
+        raise ValueError(
+            f"Unknown modality: {modality}. Must be one of: "
+            f"{', '.join(MODALITIES)}, auto"
+        )
+    return _Input(column=column, modality=modality, canonical=canonical)
+
+
+@dataclass
+class _EmbedOptions:
+    embedder: str | Callable | None
+    model: str | None
+    batch_size: int | None
+    max_concurrency: int | None
+    embedder_args: dict
+
+    def embedder_name(self, modality: str) -> str:
+        if callable(self.embedder):
+            return getattr(self.embedder, "__name__", type(self.embedder).__name__)
+        if self.embedder is None:
+            return _default_embedder(modality)
+        if self.embedder == "sentence_transformers":
+            return "sentence-transformers"
+        return self.embedder
+
+    def cache_key(self, modality: str) -> dict:
+        return {
+            "embedder": self.embedder_name(modality),
+            "model": self.model,
+            "embedder_args": _caching_embedder_args(self.embedder_args),
+        }
+
+    async def __call__(self, canonical: list, modality: str) -> np.ndarray:
+        name = self.embedder_name(modality)
+        max_concurrency = self.max_concurrency or DEFAULT_MAX_CONCURRENCY
+        if callable(self.embedder):
+            fn = self.embedder
+        else:
+            fn = create_embedder(
+                name,
+                modality=modality,
+                model=self.model,
+                embedder_args=self.embedder_args,
+            )
+            if name in ("sentence-transformers", "transformers"):
+                max_concurrency = 1
+        return await _run_embedding(
+            fn,
+            canonical,
+            model=self.model,
+            embedder_args=self.embedder_args,
+            batch_size=self.batch_size,
+            max_concurrency=max_concurrency,
+        )
+
+
+async def _project_single(
+    source: _Input,
+    *,
+    embed: _EmbedOptions,
+    umap_args: dict,
+    cache_root: str | Path | None,
+) -> "Projection":
+    is_vector = source.modality == "vector"
+    cache_key = {
+        "version": 2,
+        "inputs": source.canonical,
+        "modality": source.modality,
+        **embed.cache_key(source.modality),
+        "umap_args": umap_args,
+    }
+    if is_vector:
+        cache_key["embedder"] = None
+
+    async def run() -> Projection:
+        if is_vector:
+            embedding = np.array(source.canonical).astype(np.float32)
+        else:
+            embedding = await embed(source.canonical, source.modality)
+        return _run_umap(embedding, umap_args=umap_args)
+
+    return await _cached_projection(cache_key, run, cache_root=cache_root)
+
+
+async def _project_blocks(
+    sources: list[_Input],
+    *,
+    embed: _EmbedOptions,
+    umap_args: dict,
+    cache_root: str | Path | None,
+) -> "Projection":
+    blocks = []
+    for source in sources:
+        values = await _block_values(source, embed=embed, cache_root=cache_root)
+        scaled = _scale_block(values, source.modality)
+        if scaled is None:
+            logger.warning(
+                "Skipping input column %s because it has no variance", source.column
+            )
+            continue
+        blocks.append(scaled)
+    if sum(block.shape[1] for block in blocks) < 2:
+        raise ValueError(
+            "The non-constant input columns have fewer than two dimensions; "
+            "add more columns or chart a single scalar column directly"
+        )
+    combined = np.concatenate(blocks, axis=1).astype(np.float32)
+    umap_args = {"metric": "euclidean", **umap_args}
+    cache_key = {"version": 1, "combined": combined, "umap_args": umap_args}
+
+    async def run() -> Projection:
+        return _run_umap(combined, umap_args=umap_args)
+
+    return await _cached_projection(cache_key, run, cache_root=cache_root)
+
+
+async def _block_values(
+    source: _Input,
+    *,
+    embed: _EmbedOptions,
+    cache_root: str | Path | None,
+) -> np.ndarray:
+    if source.modality == "scalar":
+        return np.asarray(source.canonical).reshape(-1, 1)
+    if source.modality == "vector":
+        return np.array(source.canonical, dtype=np.float32)
+
+    cache_key = {
+        "version": 1,
+        "inputs": source.canonical,
+        "modality": source.modality,
+        **embed.cache_key(source.modality),
+    }
+    return await async_file_cache_value(
+        cache_key,
+        lambda: embed(source.canonical, source.modality),
+        scope="compute_embedding",
+        serializer=lambda value, fd: np.save(fd, value),
+        deserializer=lambda fd: np.load(fd),
+        cache_root=cache_root,
+    )
+
+
+def _scale_block(values: np.ndarray, modality: str) -> np.ndarray | None:
+    """Scale one input block to unit total variance, or return None if it is constant.
+
+    Missing values are set to the column mean. Scalars are clipped to their
+    1st-99th percentile so that one outlier does not compress all other rows;
+    vector rows are L2-normalized so that Euclidean distance ranks neighbors
+    like cosine distance does within the block.
+    """
+    values = values.astype(np.float64)
+    missing = np.isnan(values)
+    if missing.all(axis=0).any():
+        return None
+    if missing.any():
+        logger.warning(
+            "Replacing %d missing values with the column mean", missing.sum()
+        )
+        values = np.where(missing, np.nanmean(values, axis=0), values)
+
+    if modality == "scalar":
+        low, high = np.percentile(values, [1, 99], axis=0)
+        values = np.clip(values, low, high)
+    else:
+        norms = np.linalg.norm(values, axis=1, keepdims=True)
+        values = values / np.where(norms > 0, norms, 1)
+
+    values = values - values.mean(axis=0)
+    total_variance = values.var(axis=0).sum()
+    if total_variance < 1e-12:
+        return None
+    return values / np.sqrt(total_variance)
+
+
+async def _cached_projection(
+    cache_key: dict, run: Callable, *, cache_root: str | Path | None
+) -> "Projection":
+    return await async_file_cache_value(
+        cache_key,
+        run,
+        scope="compute_projection",
+        serializer=Projection.serialize,
+        deserializer=Projection.deserialize,
+        callback=lambda cache_path: print(
+            "Using cached projection from " + str(cache_path)
+        ),
+        cache_root=cache_root,
+    )
 
 
 # Brands of ISO BMFF (`ftyp`) containers that hold still images rather than
@@ -359,6 +540,8 @@ def _infer_modality(series: nw.Series) -> str:
     non_null = series.drop_nulls()
     if len(non_null) == 0:
         return "text"
+    if dtype.is_numeric():
+        return "scalar"
     sample = non_null[0]
 
     # Check for vector: list[float] or 1-dimensional ndarray
