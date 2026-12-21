@@ -1,7 +1,8 @@
 // Copyright (c) 2025 Apple Inc. Licensed under MIT License.
 
 import { debounce } from "@embedding-atlas/utils";
-import type { Coordinator } from "@uwdata/mosaic-core";
+import type { Coordinator, Selection } from "@uwdata/mosaic-core";
+import * as SQL from "@uwdata/mosaic-sql";
 import { derived, get, writable, type Readable, type Writable } from "svelte/store";
 
 import type { Searcher } from "../api.js";
@@ -16,6 +17,7 @@ export interface SearchStoreConfig {
   coordinator: Coordinator;
   table: string;
   id: string;
+  selection: Selection;
   getCurrentPredicate: () => string | null;
   getColumns: () => ColumnDesc[];
 
@@ -61,6 +63,7 @@ export class SearchStore {
     search: ((query: any, mode: string) => Promise<SearchStoreResult | undefined>) | undefined;
   }>;
   private _requestSearch: (query: any, mode: string) => void;
+  private _selectionSource = {};
 
   constructor() {
     this.config = writable(undefined);
@@ -191,5 +194,25 @@ export class SearchStore {
 
   clear() {
     this._requestSearch(undefined, "none");
+  }
+
+  /** Add the current search results to the selection. */
+  selectResults() {
+    const config = get(this.config);
+    const result = get(this.result);
+    if (config == null || result == null || result.items.length == 0) {
+      return;
+    }
+    const predicate = SQL.isIn(
+      SQL.column(config.id),
+      result.items.map((item) => SQL.literal(item.id)),
+    );
+    config.selection.update({
+      source: this._selectionSource,
+      clients: new Set(),
+      fields: [],
+      value: predicate.toString(),
+      predicate,
+    });
   }
 }

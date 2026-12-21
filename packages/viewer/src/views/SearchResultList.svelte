@@ -2,6 +2,7 @@
 <script lang="ts">
   import { fuzzyHighlightScorer, highlight as highlightText } from "../highlight/index.js";
 
+  import Button from "../widgets/Button.svelte";
   import Paginator from "../widgets/Paginator.svelte";
   import TooltipContent from "./TooltipContent.svelte";
 
@@ -16,10 +17,11 @@
     limit?: number;
     columnStyles?: Record<string, ColumnStyle>;
     onClick?: (item: SearchResultItem) => void;
+    onSelectResults?: () => void;
     onClose?: () => void;
   }
 
-  let { items, label, highlight, limit = 100, columnStyles, onClick, onClose }: Props = $props();
+  let { items, label, highlight, limit = 100, columnStyles, onClick, onSelectResults, onClose }: Props = $props();
 
   // Shared scorer so every result item coalesces into one batched match call.
   const fuzzyScorer = fuzzyHighlightScorer();
@@ -45,7 +47,13 @@
         {resultCountText}
       </div>
     </div>
-    <div class="flex-none">
+    <div class="flex-none flex items-center gap-1">
+      <Button
+        label="Select results"
+        title="Add these results to the selection"
+        disabled={items.length == 0}
+        onClick={() => onSelectResults?.()}
+      />
       <button
         class="block hover:text-slate-500 dark:hover:text-slate-400"
         onclick={() => {
