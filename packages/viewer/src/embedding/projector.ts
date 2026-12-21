@@ -70,14 +70,7 @@ export class EmbeddingProjector {
     // `subarray(0, offset)` so UMAP only sees populated rows when the caller
     // fed fewer than `total` inputs (e.g. on early termination).
     const data = this.offset === this.vectors.length ? this.vectors : this.vectors.subarray(0, this.offset);
-    let umap = await createUMAP(count, this.dimension, 2, data, {
-      metric: "cosine",
-      ...options,
-    });
-    await umap.run();
-    let result = new Float32Array(umap.embedding);
-    umap.destroy();
-    return result;
+    return projectVectors(count, this.dimension, data, { metric: "cosine", ...options });
   }
 
   destroy(): void {
@@ -85,4 +78,18 @@ export class EmbeddingProjector {
     this.dimension = undefined;
     this.offset = 0;
   }
+}
+
+/** Project `count` vectors of `dimension` values each to 2D with UMAP. */
+export async function projectVectors(
+  count: number,
+  dimension: number,
+  data: Float32Array,
+  options: UMAPOptions = {},
+): Promise<Float32Array> {
+  let umap = await createUMAP(count, dimension, 2, data, options);
+  await umap.run();
+  let result = new Float32Array(umap.embedding);
+  umap.destroy();
+  return result;
 }

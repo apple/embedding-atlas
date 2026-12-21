@@ -1,6 +1,7 @@
 // Copyright (c) 2025 Apple Inc. Licensed under MIT License.
 
-import { connectWorker, type WorkerConnection, type WorkerProxy } from "@embedding-atlas/utils";
+import type { UMAPOptions } from "@embedding-atlas/umap-wasm";
+import { connectWorker, transfer, type WorkerConnection, type WorkerProxy } from "@embedding-atlas/utils";
 
 import type { EmbeddingProjector, EmbeddingProjectorArgs } from "./projector.js";
 import type { EmbeddingScorer, EmbeddingScorerArgs } from "./scorer.js";
@@ -35,6 +36,17 @@ function connect(): Promise<WorkerConnection> {
 export async function createEmbeddingProjector(args: EmbeddingProjectorArgs): Promise<EmbeddingProjectorHandle> {
   let conn = await connect();
   return conn.create<EmbeddingProjector>("EmbeddingProjector", args);
+}
+
+/** Project `count` precomputed vectors of `dimension` values each to 2D with UMAP in the worker. */
+export async function projectVectors(
+  count: number,
+  dimension: number,
+  data: Float32Array,
+  options: UMAPOptions = {},
+): Promise<Float32Array> {
+  let conn = await connect();
+  return conn.call("projectVectors", count, dimension, transfer(data, [data.buffer as ArrayBuffer]), options);
 }
 
 /** Create an embedding scorer that computes character-level similarity scores. */

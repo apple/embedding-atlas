@@ -154,11 +154,22 @@ def import_modules(names: list[str]):
 
 @click.command()
 @click.argument("inputs", nargs=-1, required=True)
-@click.option("--text", default=None, help="Column containing text data.")
-@click.option("--image", default=None, help="Column containing image data.")
-@click.option("--audio", default=None, help="Column containing audio data.")
 @click.option(
-    "--vector", default=None, help="Column containing pre-computed vector embeddings."
+    "--text",
+    multiple=True,
+    help="Column containing text data. The first one is also used for search and tooltips.",
+)
+@click.option(
+    "--image",
+    multiple=True,
+    help="Column containing image data. The first one is also shown in tooltips.",
+)
+@click.option("--audio", multiple=True, help="Column containing audio data.")
+@click.option(
+    "--vector", multiple=True, help="Column containing pre-computed vector embeddings."
+)
+@click.option(
+    "--scalar", multiple=True, help="Numeric column to include in the projection."
 )
 @click.option(
     "--features",
@@ -177,7 +188,7 @@ def import_modules(names: list[str]):
     "--enable-projection/--disable-projection",
     "enable_projection",
     default=True,
-    help="Compute embedding projections from text/image/vector data. If disabled without pre-computed projections, the embedding view will be unavailable.",
+    help="Compute embedding projections from text/image/audio/vector/scalar data. If disabled without pre-computed projections, the embedding view will be unavailable.",
 )
 @click.option(
     "--model",
@@ -416,10 +427,11 @@ def import_modules(names: list[str]):
 @click.version_option(version=__version__, package_name="embedding_atlas")
 def main(
     inputs,
-    text: str | None,
-    image: str | None,
-    audio: str | None,
-    vector: str | None,
+    text: tuple[str, ...],
+    image: tuple[str, ...],
+    audio: tuple[str, ...],
+    vector: tuple[str, ...],
+    scalar: tuple[str, ...],
     features: str | None,
     split: list[str] | None,
     enable_projection: bool,
@@ -503,13 +515,24 @@ def main(
             additional_tables_meta[name]["relation"] = relation
 
     if enable_projection and (x_column is None or y_column is None):
-        # No x, y column selected, first see if text/image/vectors column is specified, if not, ask for it
-        if text is None and image is None and audio is None and vector is None:
+        projection_inputs = [
+            (column, modality)
+            for modality, columns in [
+                ("text", text),
+                ("image", image),
+                ("audio", audio),
+                ("vector", vector),
+                ("scalar", scalar),
+            ]
+            for column in columns
+        ]
+        # No x, y column selected and no input column specified, so ask for one
+        if not projection_inputs:
             selected_column = prompt_for_column(
                 df, "Select a column you want to run the embedding on"
             )
-        else:
-            selected_column = None
+            if selected_column is not None:
+                projection_inputs = [(selected_column, "auto")]
         umap_args = {}
         if umap_min_dist is not None:
             umap_args["min_dist"] = umap_min_dist
@@ -520,13 +543,7 @@ def main(
         if umap_metric is not None:
             umap_args["metric"] = umap_metric
         # Run embedding and projection
-        if (
-            text is not None
-            or image is not None
-            or audio is not None
-            or vector is not None
-            or selected_column is not None
-        ):
+        if projection_inputs:
             from .projection import compute_projection
 
             x_column = find_column_name(df.columns, "projection_x")
@@ -537,25 +554,6 @@ def main(
             else:
                 # If neighbors_column is already specified, don't overwrite it.
                 new_neighbors_column = None
-
-            # Determine modality and input column
-            if vector is not None:
-                modality = "vector"
-                input_column = vector
-            elif image is not None:
-                modality = "image"
-                input_column = image
-            elif audio is not None:
-                modality = "audio"
-                input_column = audio
-            elif text is not None:
-                modality = "text"
-                input_column = text
-            elif selected_column is not None:
-                modality = "auto"
-                input_column = selected_column
-            else:
-                raise RuntimeError("unreachable")
 
             # Build embedder_args from CLI options
             embedder_args = {}
@@ -570,8 +568,8 @@ def main(
             # Pass embedder directly; compute_projection handles defaults and validation
             df = compute_projection(
                 df,
-                inputs=input_column,
-                modality=modality,
+                inputs=[column for column, _ in projection_inputs],
+                modality=[modality for _, modality in projection_inputs],
                 x=x_column,
                 y=y_column,
                 neighbors=new_neighbors_column,
@@ -600,7 +598,7 @@ def main(
 
     # Compute PageRank from neighbor graph when requested or when --image is specified
     should_compute_pagerank = (pagerank_column == "__compute__") or (
-        image is not None and pagerank_column is None
+        len(image) > 0 and pagerank_column is None
     )
     if (
         should_compute_pagerank
@@ -669,8 +667,8 @@ def main(
         y=y_column,
         neighbors=neighbors_column,
         importance=pagerank_column,
-        text=text,
-        image=image,
+        text=text[0] if text else None,
+        image=image[0] if image else None,
         features=features,
         point_size=point_size,
         category=category,

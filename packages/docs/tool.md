@@ -63,6 +63,18 @@ embedding-atlas path_to_dataset.parquet --text text_column
 Similarly, you may supply the `--image` flag for image data, the `--audio` flag for audio data, or the `--vector` flag for pre-computed embedding vectors.
 :::
 
+### Multiple Columns
+
+You can repeat these flags to combine several columns into one projection. Use `--scalar` to add numeric columns:
+
+```bash
+embedding-atlas path_to_dataset.parquet --text description --vector image_embedding --scalar price --scalar rating
+```
+
+Each column becomes one block. Text, image, and audio columns are embedded first. Vector rows are L2-normalized, and scalars are clipped to their 1st–99th percentile. Each block is then centered and scaled to unit total variance, so that every column has an equal share of the distances. The blocks are concatenated, and UMAP runs on the result with the Euclidean metric (unless you set `--umap-metric`). If you want different weights, concatenate the columns yourself and pass the result with `--vector`.
+
+In Python, pass a list of columns: `compute_projection(df, inputs=["description", "price"])`.
+
 If you've already pre-computed the embedding projection (e.g., by running your own embedding model and projecting them with UMAP), you may store them as two columns such as `projection_x` and `projection_y`, and pass them into `embedding-atlas` with the `--x` and `--y` flags:
 
 ```bash

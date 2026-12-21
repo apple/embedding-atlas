@@ -2,7 +2,7 @@
 
 import { describe, expect, test } from "vitest";
 
-import { isFloatingPointDBType, jsTypeFromDBType } from "../src/utils/db_types.js";
+import { embeddingInputKind, isFloatingPointDBType, jsTypeFromDBType } from "../src/utils/db_types.js";
 
 describe("isFloatingPointDBType", () => {
   test("returns true for floating-point types", () => {
@@ -66,5 +66,17 @@ describe("jsTypeFromDBType", () => {
     expect(jsTypeFromDBType("BLOB")).toBe(null);
     // Arrays of decimals are not plain numeric scalars and have no JS array type here.
     expect(jsTypeFromDBType("DECIMAL(18,3)[]")).toBe(null);
+  });
+});
+
+describe("embeddingInputKind", () => {
+  test("classifies numeric scalars, numeric lists and arrays, and other types", () => {
+    expect(embeddingInputKind("INTEGER")).toBe("scalar");
+    expect(embeddingInputKind("DECIMAL(18,3)")).toBe("scalar");
+    expect(embeddingInputKind("FLOAT[]")).toBe("vector");
+    expect(embeddingInputKind("DOUBLE[384]")).toBe("vector");
+    expect(embeddingInputKind("VARCHAR")).toBeNull();
+    expect(embeddingInputKind("VARCHAR[]")).toBeNull();
+    expect(embeddingInputKind("FLOAT[][]")).toBeNull();
   });
 });

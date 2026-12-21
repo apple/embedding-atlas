@@ -160,6 +160,12 @@ class TestInferModality:
         series = _nw_series(["hello", "world"])
         assert _infer_modality(series) == "text"
 
+    def test_scalar_integers(self):
+        assert _infer_modality(_nw_series([1, 2, 3])) == "scalar"
+
+    def test_scalar_floats_with_nulls(self):
+        assert _infer_modality(_nw_series([1.5, None, 3.0])) == "scalar"
+
     def test_text_default_for_all_null(self):
         series = _nw_series([None, None, float("nan")])
         assert _infer_modality(series) == "text"
