@@ -373,7 +373,7 @@ def mount_bytes(
         content = get_content()
         bytes_range = parse_range_header(request, len(content))
         if bytes_range is None:
-            return Response(content=content)
+            return Response(content=content, media_type=media_type)
         else:
             r0, r1 = bytes_range
             result = content[r0:r1]
