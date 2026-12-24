@@ -74,7 +74,7 @@
     bind:this={fileInput}
     type="file"
     class="hidden"
-    accept={extensions?.join(",")}
+    accept={extensions?.map((ext) => ext.slice(ext.lastIndexOf("."))).join(",")}
     multiple={multiple}
     onchange={handleFileSelect}
   />

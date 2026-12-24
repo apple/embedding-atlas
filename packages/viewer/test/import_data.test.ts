@@ -2,7 +2,8 @@
 
 import * as duckdb from "@duckdb/duckdb-wasm/blocking";
 import { createRequire } from "node:module";
-import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { gzipSync, zstdCompressSync } from "node:zlib";
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 
 import { importDataTable } from "../src/app/import_data.js";
 
@@ -26,11 +27,15 @@ beforeAll(async () => {
   await db.instantiate(() => {});
 }, 30_000);
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 afterAll(() => {
   vi.unstubAllGlobals();
 });
 
-async function importFiles(files: File[]) {
+async function importFiles(files: (File | { url: string })[]) {
   let conn = db.connect();
   conn.query("DROP TABLE IF EXISTS dataset");
   // importDataTable expects the async API; wrap the blocking bindings.
@@ -72,5 +77,51 @@ describe("importDataTable", () => {
       { filename: "q", x: 1.5, filename_1: "a.csv" },
       { filename: "r", x: 2.5, filename_1: "b.csv" },
     ]);
+  });
+
+  const CSV = "x,text\n1.5,a\n2.5,b\n";
+  const JSONL = '{"x":1.5,"text":"a"}\n{"x":2.5,"text":"b"}\n';
+  const JSON_ARRAY = '[{"x":1.5,"text":"a"},{"x":2.5,"text":"b"}]';
+  const ROWS = [
+    { x: 1.5, text: "a" },
+    { x: 2.5, text: "b" },
+  ];
+
+  test.each([
+    ["data.csv.gz", gzipSync(CSV)],
+    ["data.csv.zst", zstdCompressSync(CSV)],
+    ["data.jsonl.gz", gzipSync(JSONL)],
+    ["data.jsonl.zst", zstdCompressSync(JSONL)],
+    ["data.json.gz", gzipSync(JSON_ARRAY)],
+    ["data.json.zst", zstdCompressSync(JSON_ARRAY)],
+    ["DATA.CSV.GZ", gzipSync(CSV)],
+    ["my.data.v1.csv.gz", gzipSync(CSV)],
+  ])("loads the compressed file %s", async (name, contents) => {
+    let { rows } = await importFiles([new File([contents], name)]);
+    expect(rows).toEqual(ROWS);
+  });
+
+  test.each([
+    ["data.csv", CSV],
+    ["DATA.CSV", CSV],
+    ["my.data.v1.csv", CSV],
+    ["data.gz.csv", CSV],
+    ["data.jsonl", JSONL],
+  ])("loads the uncompressed file %s", async (name, contents) => {
+    let { rows } = await importFiles([new File([contents], name)]);
+    expect(rows).toEqual(ROWS);
+  });
+
+  test.each(["data", "data.gz"])("rejects %s, which does not name a format", async (name) => {
+    await expect(importFiles([new File([gzipSync(CSV)], name)])).rejects.toThrow();
+  });
+
+  test.each([
+    ["still compressed", gzipSync(CSV)],
+    ["already decompressed by the browser", CSV],
+  ])("loads a .csv.gz URL when the response is %s", async (_, body) => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(body));
+    let { rows } = await importFiles([{ url: "https://example.com/v1.0/data.csv.gz?file=a.json#top.txt" }]);
+    expect(rows).toEqual(ROWS);
   });
 });

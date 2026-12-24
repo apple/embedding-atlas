@@ -75,8 +75,17 @@ async function importFileIntoTable(
   connection: AsyncDuckDBConnection,
 ) {
   // Register the data as a temporary file
-  let tempFile = `data-${index}` + extensionFromURL(filename);
+  let extension = extensionFromURL(filename);
+  // Browsers already decompress responses sent with "Content-Encoding: gzip".
+  if (extension != null && !(data[0] == 0x1f && data[1] == 0x8b)) {
+    extension = extension.replace(/\.gz$/i, "");
+  }
+  let tempFile = `data-${index}` + extension;
   await db.registerFileBuffer(tempFile, data);
+  if (extension != null && /\.(json|jsonl|ndjson)\.(gz|zst)$/i.test(extension)) {
+    // DuckDB loads its JSON reader automatically only for uncompressed file names.
+    await connection.query("LOAD json");
+  }
 
   // Load data into the table, if multiple inputs are used, add a filename column for the input name.
   if (count == 1) {
@@ -204,8 +213,10 @@ function extensionFromURL(url: string) {
     return null;
   }
 
-  let dot = filename.lastIndexOf(".");
-  return dot > 0 ? filename.slice(dot) : null;
+  // DuckDB picks the reader from the extension before .gz or .zst, so keep both.
+  let compression = filename.match(/\.(gz|zst)$/i)?.[0] ?? "";
+  let dot = filename.lastIndexOf(".", filename.length - compression.length - 1);
+  return dot > 0 ? filename.slice(dot) : compression || null;
 }
 
 function formatFileSize(bytes: number, decimals = 1): string {
