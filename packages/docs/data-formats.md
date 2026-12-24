@@ -8,7 +8,7 @@ Embedding Atlas supports loading data from the following file formats:
 - **JSONL** (`.jsonl`) — one JSON object per line
 - **CSV** (`.csv`)
 
-Compressed files, such as `data.csv.gz` or `data.jsonl.gz`, are also supported. The format is detected from the extension before the compression extension (`.gz`, `.bz2`, `.zip`, `.xz` or `.zst`). The [online version](https://apple.github.io/embedding-atlas/app/) reads only `.gz` and `.zst`, and only for JSONL and CSV files.
+Compressed files, such as `data.csv.gz` or `data.jsonl.gz`, are also supported. The format is detected from the extension before the compression extension (`.gz`, `.bz2`, `.zip`, `.xz` or `.zst`). The [online version](https://apple.github.io/embedding-atlas/app/) supports only `.gz` and `.zst`, for CSV, JSON and JSONL files.
 
 When using the [Python Notebook Widget](./widget.md) or [Streamlit Component](./streamlit.md), you can pass a **pandas DataFrame** directly.
 

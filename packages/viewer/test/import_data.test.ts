@@ -11,6 +11,9 @@ const require = createRequire(import.meta.url);
 
 let db: duckdb.DuckDBBindings;
 
+// The JSON and .zst tests download DuckDB extensions, which can take longer than the default 1 second.
+vi.setConfig({ testTimeout: 30_000 });
+
 beforeAll(async () => {
   // resolveAppConfig() reads window.EMBEDDING_ATLAS_CONFIG.
   vi.stubGlobal("window", {});
