@@ -3,10 +3,10 @@
   import Button from "./Button.svelte";
   import MapScaleLegend from "./MapScaleLegend.svelte";
 
-  import type { ThemeConfig } from "./theme.js";
+  import type { EmbeddingViewTheme } from "./theme.js";
 
   interface Props {
-    resolvedTheme: ThemeConfig;
+    resolvedTheme: EmbeddingViewTheme;
     statusMessage: string | null;
     pointCount: number;
     pixelRatio: number;
@@ -25,12 +25,24 @@
     selectionMode,
     onSelectionMode,
   }: Props = $props();
+
+  let scale = $derived(resolvedTheme.toolbarScale);
 </script>
 
+{#snippet separator()}
+  <div
+    style:border-right="1px solid currentColor"
+    style:margin="{4 * scale}px {2 * scale}px"
+    style:opacity="0.3"
+    style:width="0"
+    style:height="{10 * scale}px"
+  ></div>
+{/snippet}
+
 <div
-  style:font-size="12px"
-  style:line-height="20px"
-  style:height="20px"
+  style:font-size="{12 * scale}px"
+  style:line-height="{20 * scale}px"
+  style:height="{20 * scale}px"
   style:color={resolvedTheme.statusBarTextColor}
   style:position="absolute"
   style:bottom="0px"
@@ -45,8 +57,8 @@
     style:flex="none"
     style:display="flex"
     style:flex-direction="row"
-    style:gap="4px"
-    style:padding="0px 4px"
+    style:gap="{4 * scale}px"
+    style:padding="0px {4 * scale}px"
     style:border-radius="2px"
     style:background={resolvedTheme.statusBarBackgroundColor}
   >
@@ -62,8 +74,8 @@
     style:display="flex"
     style:flex-direction="row"
     style:align-items="center"
-    style:gap="4px"
-    style:padding="0px 4px"
+    style:gap="{4 * scale}px"
+    style:padding="0px {4 * scale}px"
     style:border-radius="2px"
     style:background={resolvedTheme.statusBarBackgroundColor}
   >
@@ -77,28 +89,31 @@
       >
         {resolvedTheme.brandingLink.text}
       </a>
-      <div style="border-right: 1px solid currentColor; margin: 4px 2px; opacity: 0.3; width: 0; height: 10px"></div>
+      {@render separator()}
     {/if}
     <Button
       icon="marquee"
+      scale={scale}
       active={selectionMode == "marquee"}
       title="Toggle rectangle selection mode. In normal mode, use shift + drag for rectangle selection."
       onClick={() => onSelectionMode(selectionMode == "marquee" ? "none" : "marquee")}
     />
     <Button
       icon="lasso"
+      scale={scale}
       active={selectionMode == "lasso"}
       title="Toggle lasso selection mode. In normal mode, use shift + meta + drag for lasso selection."
       onClick={() => onSelectionMode(selectionMode == "lasso" ? "none" : "lasso")}
     />
-    <div style="border-right: 1px solid currentColor; margin: 4px 2px; opacity: 0.3; width: 0; height: 10px"></div>
+    {@render separator()}
     <MapScaleLegend
       distancePerPoint={distancePerPoint}
       pixelRatio={pixelRatio}
+      scale={scale}
       color={resolvedTheme.statusBarTextColor}
       fontFamily={resolvedTheme.fontFamily}
     />
-    <div style="border-right: 1px solid currentColor; margin: 4px 2px; opacity: 0.3; width: 0; height: 10px"></div>
+    {@render separator()}
     <span>{pointCount.toLocaleString()} points</span>
   </div>
 </div>

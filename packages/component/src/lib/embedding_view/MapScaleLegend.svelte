@@ -5,17 +5,16 @@
   interface Props {
     distancePerPoint: number;
     pixelRatio?: number;
+    scale?: number;
     color?: string;
     fontFamily?: string;
   }
 
-  let { distancePerPoint, pixelRatio = 1, color, fontFamily = "system-ui,sans-serif" }: Props = $props();
+  let { distancePerPoint, pixelRatio = 1, scale = 1, color, fontFamily = "system-ui,sans-serif" }: Props = $props();
 
   const desiredLength = 30;
   // The longest bar: just past the 2 -> 5 step, 5 / sqrt(10) of the desired length.
   const maxLength = Math.ceil((desiredLength * 5) / Math.sqrt(10));
-  const height = 20;
-  const gap = 4;
 
   function findLabelUnit(distancePerPoint: number, desiredLength: number) {
     let log10t = Math.log10(desiredLength * distancePerPoint);
@@ -33,10 +32,12 @@
     return minOffset * Math.pow(10, x);
   }
 
+  let height = $derived(20 * scale);
+  let gap = $derived(4 * scale);
   let labelUnit = $derived(findLabelUnit(distancePerPoint, desiredLength));
   let length = $derived(labelUnit / distancePerPoint);
   let text = $derived(labelUnit.toLocaleString());
-  let font = $derived(`12px ${fontFamily}`);
+  let font = $derived(`${12 * scale}px ${fontFamily}`);
 
   let canvas: HTMLCanvasElement | null = $state(null);
   // Bumped when web fonts load, to measure and draw the text again.
@@ -70,7 +71,7 @@
     ctx.clearRect(0, 0, pw, ph);
     ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
     ctx.fillStyle = color ?? getComputedStyle(canvas).color;
-    // The text, placed like a line of HTML text with a 20px line height.
+    // The text, placed like a line of HTML text centered in the canvas.
     ctx.font = font;
     ctx.textBaseline = "alphabetic";
     ctx.textAlign = "left";
