@@ -9,6 +9,7 @@
     "generate_cache": "uv run --frozen --project ../backend python generate_cache.py"
   },
   "devDependencies": {
+    "embedding-atlas": "*",
     "vitepress": "2.0.0-alpha.17"
   }
 }
