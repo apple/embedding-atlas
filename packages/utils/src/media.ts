@@ -63,7 +63,7 @@ export function detectImageMimeType(data: Uint8Array): string | null {
     return "image/png";
   } else if (startsWith(data, [0xff, 0xd8, 0xff])) {
     return "image/jpeg";
-  } else if (startsWith(data, [0x49, 0x49, 0x2a, 0x00])) {
+  } else if (startsWith(data, [0x49, 0x49, 0x2a, 0x00]) || startsWith(data, [0x4d, 0x4d, 0x00, 0x2a])) {
     return "image/tiff";
   } else if (
     // Require the header's reserved
