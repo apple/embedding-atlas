@@ -18,6 +18,12 @@ export interface ScaleConfig {
   constant?: number;
 
   /**
+   * Whether time values are timezone-aware. When true, time axis ticks and labels
+   * are shown in the current timezone; otherwise they are shown in UTC.
+   */
+  hasTimezone?: boolean;
+
+  /**
    * Scale range. Currently do not apply for x and y scales.
    * For size scales, this should be [min, max] size.
    * For nominal color scales, this should be a list of colors.

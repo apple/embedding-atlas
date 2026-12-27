@@ -236,6 +236,7 @@ function makeContinuousScale(
       desiredCount: axis.desiredTickCount ?? 5,
       extendDomainToTicks: axis.extendScaleToTicks ?? true,
       values: axis.values,
+      hasTimezone: spec.hasTimezone,
     });
     scale.domain([domainMin, domainMax]);
 

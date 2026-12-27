@@ -678,6 +678,7 @@ function inferScale(spec: Scale, hints: ScaleHints, data: DataValue[][], channel
         range: spec.range,
         discontinuityAtZero:
           spec.discontinuityAtZero ?? (channel === "color" && hints.includeZero === true ? true : undefined),
+        hasTimezone: hints.hasTimezone,
       };
     }
     case "temporal": {
@@ -699,6 +700,7 @@ function inferScale(spec: Scale, hints: ScaleHints, data: DataValue[][], channel
         specialValues: hints.specialValues,
         constant: spec.constant,
         range: spec.range,
+        hasTimezone: hints.hasTimezone,
       };
     }
     case "nominal": {
