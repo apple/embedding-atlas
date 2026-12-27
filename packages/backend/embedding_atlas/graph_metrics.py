@@ -602,12 +602,27 @@ def clustering_coefficient(
     if len(edges) == 0:
         return np.zeros(n, dtype=np.float64)
 
-    # Build directed adjacency sets, excluding self-loops
-    adj: list[set[int]] = [set() for _ in range(n)]
+    parsed_edges: list[tuple[int, int]] = []
+    max_node_id = -1
     for edge in edges:
         s, t = int(edge[0]), int(edge[1])
+        if s < 0 or t < 0:
+            raise ValueError(f"edge contains negative node ID ({s}, {t})")
+        if s > max_node_id:
+            max_node_id = s
+        if t > max_node_id:
+            max_node_id = t
         if s != t:
-            adj[s].add(t)
+            parsed_edges.append((s, t))
+
+    if n <= max_node_id:
+        raise ValueError(
+            f"n={n} but edges contain node ID {max_node_id} (n must be > max node ID)"
+        )
+
+    adj: list[set[int]] = [set() for _ in range(n)]
+    for s, t in parsed_edges:
+        adj[s].add(t)
 
     cc = np.zeros(n, dtype=np.float64)
 
