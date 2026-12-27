@@ -77,6 +77,19 @@ class TestEdgeCases:
         cc_plain = clustering_coefficient(without, n=3)
         assert np.allclose(cc_dup, cc_plain)
 
+    def test_out_of_range_node_id_raises(self):
+        """Node IDs >= n or negative node IDs raise ValueError."""
+        import pytest
+
+        with pytest.raises(ValueError, match="max node ID"):
+            clustering_coefficient([(0, 1), (1, 5)], n=3)
+
+        with pytest.raises(ValueError, match="max node ID"):
+            clustering_coefficient([(0, 5)], n=3)
+
+        with pytest.raises(ValueError, match="negative node ID"):
+            clustering_coefficient([(-1, 0)], n=3)
+
 
 class TestAnalyticalResults:
     def test_docstring_example(self):
