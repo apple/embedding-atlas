@@ -304,6 +304,7 @@ export function inferAggregate({
         constant: binning.scale.constant,
         domain: binning.scale.domain,
         specialValues: hasNA ? ["n/a"] : [],
+        hasTimezone: stats.temporal?.hasTimezone,
       },
       predicate: valueToPredicate,
       order: (a, b) => {
