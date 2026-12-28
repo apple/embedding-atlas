@@ -238,6 +238,20 @@ export interface UMAP {
   setNEpochs(nEpochs: number): void;
 
   /**
+   * Use the shorter, gentler "adam"/"momentum" warm-up meant for an initial
+   * layout that is already good (as with "recursive" init or an existing layout
+   * passed via `initEmbedding`). Queued.
+   */
+  setGoodInitialization(good: boolean): void;
+
+  /**
+   * Replace the embedding with `embedding` (flat `count * outputDim`) and restart
+   * from epoch 0. With `rescale` (default true) it is jittered and rescaled like
+   * `initEmbedding`; otherwise used as given. Queued.
+   */
+  resetEmbedding(embedding: Float32Array, options?: { rescale?: boolean }): void;
+
+  /**
    * Update live parameters; they apply from the next epoch. `learningRate` is
    * used flat by `step` and as the peak by `run`; for "momentum" the current
    * velocity is rescaled to the new rate. `minDist`/`spread` re-fit the output

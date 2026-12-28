@@ -231,6 +231,14 @@ function wrapUmap(umap, count, inputDim, outputDim) {
       if (destroyed) return;
       seq.runOrQueue("setNEpochs", () => umap.setNEpochs(nEpochs));
     },
+    setGoodInitialization(good) {
+      if (destroyed) return;
+      seq.runOrQueue("setGoodInitialization", () => umap.setGoodInitialization(good));
+    },
+    resetEmbedding(embedding, { rescale = true } = {}) {
+      if (destroyed) return;
+      seq.runOrQueue("resetEmbedding", () => umap.resetEmbedding(embedding, rescale));
+    },
     setParameters(params = {}) {
       if (destroyed) return;
       desiredParams = { ...(desiredParams ?? {}), ...params };
