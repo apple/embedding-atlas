@@ -166,7 +166,8 @@ async def async_compute_projection(
         max_concurrency = min(embedder_max_concurrency, max_concurrency)
 
     cache_key = {
-        "version": 2,
+        # v2 ignored metric_kwds in the neighbor search. Reuse unaffected projections.
+        "version": 3 if umap_args.get("metric_kwds") else 2,
         "inputs": canonical,
         "modality": modality,
         "embedder": embedder_name,
@@ -464,7 +465,7 @@ def _run_umap(
         hidden_vectors,
         n_neighbors=n_neighbors,
         metric=metric,
-        metric_kwds=None,
+        metric_kwds=umap_args.get("metric_kwds"),
         angular=False,
         random_state=umap_args.get("random_state"),
         compatibility_layout=umap_args["compatibility_layout"] is not False,

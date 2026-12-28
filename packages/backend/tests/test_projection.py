@@ -197,6 +197,25 @@ def test_umap_args_can_select_the_0_5_pipeline(monkeypatch):
     assert result.projection.shape == (NUM_SAMPLES, 2)
 
 
+def test_umap_respects_metric_kwds_for_precomputed_neighbors():
+    vectors = _random_vectors()
+    result = _run_umap(
+        vectors,
+        umap_args={
+            "metric": "minkowski",
+            "metric_kwds": {"p": 1.0},
+            "random_state": 42,
+        },
+    )
+
+    # Minkowski with p=1 is Manhattan distance. Check the returned neighbors
+    # directly without assuming an exact search or a particular ordering.
+    offsets = vectors[:, None, :] - vectors[result.knn_indices]
+    np.testing.assert_allclose(
+        result.knn_distances, np.abs(offsets).sum(axis=2), rtol=1e-5
+    )
+
+
 # ---------------------------------------------------------------------------
 # Custom embedder receives correct data
 # ---------------------------------------------------------------------------
