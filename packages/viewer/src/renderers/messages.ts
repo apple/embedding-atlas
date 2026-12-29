@@ -28,13 +28,15 @@ function resolveContent(value: any, output: ResolvedContent[]) {
     if (value.image != undefined && typeof value.image == "string" && value.image.length > 0) {
       output.push({ type: "image", imageUrl: value.image });
     }
-    if (value.image_url != undefined && typeof value.image_url == "string" && value.image_url.length > 0) {
-      output.push({ type: "image", imageUrl: value.image_url });
+    // OpenAI's chat format nests the URL: { image_url: { url: "..." } }
+    let imageUrl = value.image_url?.url ?? value.image_url;
+    if (typeof imageUrl == "string" && imageUrl.length > 0) {
+      output.push({ type: "image", imageUrl });
     }
   }
 }
 
-function resolveMessage(item: any): ResolvedMessage | undefined {
+export function resolveMessage(item: any): ResolvedMessage | undefined {
   if (item == null || typeof item != "object") {
     return;
   }
