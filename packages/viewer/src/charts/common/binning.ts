@@ -28,6 +28,12 @@ function roundToNearest(value: number, array: number[]): number {
   return minV;
 }
 
+/**
+ * Tolerance for bin indices, as a fraction of the bin size. A value that sits on a bin edge can come out as
+ * 1.9999999999999998 bins from the start instead of 2, which would put it in the previous bin.
+ */
+const BIN_INDEX_TOLERANCE = 1e-9;
+
 export function inferBinning(
   stats: { min: number; minPositive: number; max: number; median: number; count: number },
   options: {
@@ -67,17 +73,19 @@ export function inferBinning(
       let ticks = s.ticks(desiredCount);
       let binStart = s.domain()[0];
       let binSize = ticks[1] - ticks[0];
+      // Prefer the ticks, which are exact (e.g., 0.3), over the sum (0.30000000000000004).
+      let binEdge = (index: number) => ticks[index] ?? binStart + binSize * index;
       return {
         scale: { type: "linear", domain: s.domain() as any },
         binIndexExpr: (x) =>
           SQL.cond(
             SQL.isFinite(x), // Ensure finite value
-            SQL.floor(SQL.mul(SQL.sub(x, binStart), 1 / binSize)),
+            SQL.floor(SQL.add(SQL.div(SQL.sub(x, binStart), binSize), BIN_INDEX_TOLERANCE)),
             SQL.literal(null),
           ),
         nullPredicateExpr: (x) => SQL.or(SQL.isNull(x), SQL.not(SQL.isFinite(x))),
-        binIndex: (x) => Math.floor((x - binStart) / binSize),
-        rangeForIndex: (index) => [binStart + binSize * index, binStart + binSize * (index + 1)],
+        binIndex: (x) => Math.floor((x - binStart) / binSize + BIN_INDEX_TOLERANCE),
+        rangeForIndex: (index) => [binEdge(index), binEdge(index + 1)],
       };
     }
     case "log": {
@@ -234,8 +242,9 @@ export function inferTimeBinning(
       let domainEnd = Math.ceil(max / stepMs) * stepMs;
       return {
         scale: { type: "time", domain: [origin, domainEnd] },
+        // Divide by the step: multiplying by 1 / stepMs can round a value on a bin edge down to the previous bin.
         binIndexExpr: (x) =>
-          SQL.cond(SQL.isFinite(x), SQL.floor(SQL.mul(SQL.sub(x, origin), 1 / stepMs)), SQL.literal(null)),
+          SQL.cond(SQL.isFinite(x), SQL.floor(SQL.div(SQL.sub(x, origin), stepMs)), SQL.literal(null)),
         nullPredicateExpr,
         binIndex: (x) => Math.floor((x - origin) / stepMs),
         rangeForIndex: (i) => [origin + stepMs * i, origin + stepMs * (i + 1)],
