@@ -59,6 +59,14 @@ def find_column_name(existing_names, candidate):
             index += 1
 
 
+# Dataset names on the Hub may contain dots (teknium/OpenHermes-2.5), so only these
+# extensions mark an input as a file.
+DATA_FILE_EXTENSIONS = {
+    *(".parquet", ".json", ".jsonl", ".ndjson", ".csv", ".tsv", ".txt"),
+    *(".gz", ".bz2", ".zip", ".xz", ".zst"),
+}
+
+
 def determine_and_load_data(filename: str, splits: list[str] | None = None):
     hf_prefix = "hf://datasets/"
     if filename.startswith(hf_prefix):
@@ -75,9 +83,10 @@ def determine_and_load_data(filename: str, splits: list[str] | None = None):
         return load_huggingface_data(filename, splits)
 
     # Not on disk. Only fall through to HF if the input looks like a Hub
-    # name (no extension and contains at most one '/'); otherwise surface the missing-file
-    # error so typos don't quietly hit the network.
-    if Path(filename).suffix == "" and len(filename.split("/")) <= 2:
+    # name (no data file extension and contains at most one '/'); otherwise surface the
+    # missing-file error so typos don't quietly hit the network.
+    is_data_file = Path(filename).suffix.lower() in DATA_FILE_EXTENSIONS
+    if not is_data_file and len(filename.split("/")) <= 2:
         return load_huggingface_data(filename, splits)
 
     raise FileNotFoundError(f"No such file or directory: {filename!r}")
