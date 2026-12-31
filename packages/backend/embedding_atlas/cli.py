@@ -70,7 +70,7 @@ def determine_and_load_data(filename: str, splits: list[str] | None = None):
 
     p = Path(filename).expanduser()
     if p.is_file():
-        return load_pandas_data(filename)
+        return load_pandas_data(str(p))
     if p.is_dir():
         return load_huggingface_data(filename, splits)
 
