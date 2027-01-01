@@ -31,6 +31,8 @@ def load_pandas_data(url: str) -> pd.DataFrame:
         df = pd.read_json(url)
     elif suffix == ".jsonl" or suffix == ".ndjson":
         df = pd.read_json(url, lines=True)
+    elif suffix == ".tsv":
+        df = pd.read_csv(url, sep="\t")
     else:
         df = pd.read_csv(url)
     return df

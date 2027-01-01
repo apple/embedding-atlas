@@ -47,3 +47,14 @@ def test_load_pandas_data_compressed_json(tmp_path, filename, lines):
     df = load_pandas_data(str(path))
 
     assert df.equals(expected)
+
+
+@pytest.mark.parametrize("filename", ["data.tsv", "data.TSV", "data.tsv.gz"])
+def test_load_pandas_data_tab_separated(tmp_path, filename):
+    path = tmp_path / filename
+    expected = pd.DataFrame({"text": ["hello, world", "plain"], "label": ["a", "b"]})
+    expected.to_csv(path, sep="\t", index=False)
+
+    df = load_pandas_data(str(path))
+
+    assert df.equals(expected)
