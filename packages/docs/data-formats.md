@@ -7,6 +7,7 @@ Embedding Atlas supports loading data from the following file formats:
 - **Parquet** (`.parquet`)
 - **JSONL** (`.jsonl`) — one JSON object per line
 - **CSV** (`.csv`)
+- **TSV** (`.tsv`) — tab-separated values
 
 Compressed files, such as `data.csv.gz` or `data.jsonl.gz`, are also supported. The format is detected from the extension before the compression extension (`.gz`, `.bz2`, `.zip`, `.xz` or `.zst`).
 
