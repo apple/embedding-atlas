@@ -3,7 +3,7 @@
 import logging
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlparse
 
 import inquirer
@@ -15,25 +15,34 @@ from narwhals.typing import IntoDataFrame
 
 logger = logging.getLogger("embedding-atlas")
 
+_COMPRESSION: dict[str, Literal["gzip", "bz2", "zip", "xz", "zstd"]] = {
+    ".gz": "gzip",
+    ".bz2": "bz2",
+    ".zip": "zip",
+    ".xz": "xz",
+    ".zst": "zstd",
+}
+
 
 def load_pandas_data(url: str) -> pd.DataFrame:
     # Ignore the query string of remote URLs, such as signed or download links.
     path = Path(urlparse(url).path if "://" in url else url)
     suffix = path.suffix.lower()
-    # pandas decompresses files such as data.jsonl.gz based on the compression
-    # extension, so pick the reader from the extension before it.
-    if suffix in (".gz", ".bz2", ".zip", ".xz", ".zst"):
+    # pandas cannot infer compression from a URL ending in a query string.
+    compression = _COMPRESSION.get(suffix)
+    if compression is not None:
         suffix = Path(path.stem).suffix.lower()
 
     if suffix == ".parquet":
-        df = pd.read_parquet(url)
-    elif suffix == ".json":
-        df = pd.read_json(url)
-    elif suffix == ".jsonl" or suffix == ".ndjson":
-        df = pd.read_json(url, lines=True)
-    else:
-        df = pd.read_csv(url)
-    return df
+        return pd.read_parquet(url)
+
+    if suffix in (".json", ".jsonl", ".ndjson"):
+        return pd.read_json(
+            url, lines=suffix != ".json", compression=compression or "infer"
+        )
+    if suffix == ".csv" and compression is not None:
+        return pd.read_csv(url, compression=compression)
+    return pd.read_csv(url)
 
 
 def load_huggingface_data(filename: str, splits: list[str] | None) -> pd.DataFrame:

@@ -1,5 +1,10 @@
 # Copyright (c) 2025 Apple Inc. Licensed under MIT License.
 
+import gzip
+from email.message import Message
+from io import BytesIO
+from urllib.response import addinfourl
+
 import pandas as pd
 import pytest
 from embedding_atlas.utils import load_pandas_data
@@ -47,3 +52,23 @@ def test_load_pandas_data_compressed_json(tmp_path, filename, lines):
     df = load_pandas_data(str(path))
 
     assert df.equals(expected)
+
+
+@pytest.mark.parametrize(
+    "suffix,payload",
+    [
+        ("csv.gz", b"a,b\n1,x\n2,y\n"),
+        ("json.gz", b'[{"a":1,"b":"x"},{"a":2,"b":"y"}]'),
+        ("jsonl.gz", b'{"a":1,"b":"x"}\n{"a":2,"b":"y"}\n'),
+    ],
+)
+def test_load_compressed_data_url_with_query(monkeypatch, suffix, payload):
+    url = f"https://example.com/data.{suffix}?download=true"
+
+    def open_dataset(request):
+        assert request.full_url == url
+        return addinfourl(BytesIO(gzip.compress(payload)), Message(), url)
+
+    monkeypatch.setattr("urllib.request.urlopen", open_dataset)
+
+    assert load_pandas_data(url).to_dict("list") == {"a": [1, 2], "b": ["x", "y"]}
