@@ -4,7 +4,23 @@ import asyncio
 from unittest.mock import patch
 
 import pytest
-from embedding_atlas.async_map import async_map
+from embedding_atlas.async_map import _BackoffState, async_map
+
+
+def test_backoff_stays_capped_during_prolonged_failures():
+    backoff = _BackoffState(base_delay=0.5, max_delay=1.5)
+    for expected in (0.5, 1.0, 1.5):
+        backoff.on_error()
+        assert backoff.current_delay == expected
+
+    for _ in range(1100):
+        backoff.on_error()
+    assert backoff.current_delay == 1.5
+
+    backoff.on_success()
+    assert backoff.current_delay == 0.0
+    backoff.on_error()
+    assert backoff.current_delay == 0.5
 
 
 class TestAsyncMap:

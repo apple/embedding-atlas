@@ -15,16 +15,13 @@ class _BackoffState:
         self.base_delay = base_delay
         self.max_delay = max_delay
         self.current_delay = 0.0
-        self.consecutive_errors = 0
 
     def on_error(self):
-        self.consecutive_errors += 1
-        self.current_delay = min(
-            self.max_delay, self.base_delay * (2 ** (self.consecutive_errors - 1))
-        )
+        # Double the capped delay so a long run of failures cannot overflow.
+        delay = self.current_delay * 2 if self.current_delay else self.base_delay
+        self.current_delay = min(self.max_delay, delay)
 
     def on_success(self):
-        self.consecutive_errors = 0
         self.current_delay = 0.0
 
 
