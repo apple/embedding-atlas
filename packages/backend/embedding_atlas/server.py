@@ -334,16 +334,35 @@ def make_duckdb_connection(df, additional_tables: dict | None = None):
     return con
 
 
-def parse_range_header(request: Request, content_length: int):
-    value = request.headers.get("Range")
-    if value is not None:
-        m = re.match(r"^ *bytes *= *([0-9]+) *- *([0-9]+) *$", value)
-        if m is not None:
-            r0 = int(m.group(1))
-            r1 = int(m.group(2)) + 1
-            if r0 < r1 and r0 <= content_length and r1 <= content_length:
-                return (r0, r1)
-    return None
+def parse_range_header(request: Request, content_length: int) -> tuple[int, int] | None:
+    """Return a half-open interval for one byte range, ignoring unsupported syntax."""
+    match = re.fullmatch(
+        r"bytes *= *([0-9]*) *- *([0-9]*)",
+        request.headers.get("Range", "").strip(),
+        re.IGNORECASE,
+    )
+    if not match or not any(match.groups()):
+        return None
+
+    first, last = match.groups()
+    try:
+        if first:
+            start = int(first)
+            end = int(last) + 1 if last else content_length
+            if last and end <= start:
+                return None
+        else:
+            start = max(0, content_length - int(last))
+            end = content_length
+    except ValueError:
+        # Ignore numerals beyond Python's integer conversion limit.
+        return None
+
+    if start >= content_length:
+        raise HTTPException(
+            status_code=416, headers={"Content-Range": f"bytes */{content_length}"}
+        )
+    return start, min(end, content_length)
 
 
 def mount_bytes(
@@ -354,13 +373,9 @@ def mount_bytes(
         return make_content()
 
     @app.head(url)
-    async def head(request: Request):
-        content = get_content()
-        bytes_range = parse_range_header(request, len(content))
-        if bytes_range is None:
-            length = len(content)
-        else:
-            length = bytes_range[1] - bytes_range[0]
+    async def head():
+        # Range applies to GET only. HEAD describes the complete representation.
+        length = len(get_content())
         return Response(
             headers={
                 "Content-Length": str(length),
