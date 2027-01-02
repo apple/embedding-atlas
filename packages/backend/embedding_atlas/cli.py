@@ -90,6 +90,17 @@ def query_dataframe(query: str, data: pd.DataFrame) -> pd.DataFrame:
     return duckdb.sql(query).df()
 
 
+def dataframe_fingerprint(df: pd.DataFrame) -> list:
+    """Identify the contents of a data frame, regardless of the order of its rows."""
+    import duckdb
+
+    _ = df  # used in query
+    # Add the hashes up, since repeated rows would cancel out in bit_xor.
+    query = "SELECT sum(hash(*COLUMNS(*)))::VARCHAR FROM df"
+    [(rows_hash,)] = duckdb.execute(query).fetchall()
+    return [[str(c) for c in df.columns], len(df), rows_hash]
+
+
 def load_datasets(
     inputs: list[str],
     splits: list[str] | None = None,
@@ -684,7 +695,18 @@ def main(
         "props": props,
     }
 
-    identifier = sha256_hexdigest([__version__, inputs, metadata], scope="DataSource")
+    # The identifier scopes the cache of the viewer (e.g., automatic labels), whose keys
+    # don't include the data, so it must change when the data does. Skip the vectors and
+    # neighbors: they are slow to hash, and labels are not generated from them.
+    fingerprints = [
+        dataframe_fingerprint(
+            df.drop(columns=[vector, neighbors_column], errors="ignore")
+        ),
+        {name: dataframe_fingerprint(adf) for name, adf in additional_tables.items()},
+    ]
+    identifier = sha256_hexdigest(
+        [__version__, inputs, metadata, fingerprints], scope="DataSource"
+    )
     dataset = DataSource(identifier, df, metadata, additional_tables=additional_tables)
 
     if static is None:
