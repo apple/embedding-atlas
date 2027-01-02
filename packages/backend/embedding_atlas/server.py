@@ -4,10 +4,11 @@ import asyncio
 import concurrent.futures
 import json
 import re
+import tempfile
 import uuid
 from collections.abc import Callable
 from functools import lru_cache, partial
-from io import BytesIO
+from pathlib import Path
 
 import duckdb
 from fastapi import FastAPI, HTTPException, Request, Response, WebSocket
@@ -160,23 +161,10 @@ def make_server(
                     if predicate is not None
                     else "SELECT * FROM dataset"
                 )
-                # Convert to DataFrame and save since we've disabled DuckDB filesystem access
-                result = cursor.sql(statement).to_df()
-
-                output = BytesIO()
-                if format == "parquet":
-                    result.to_parquet(output, index=False)
-                elif format == "json":
-                    result.to_json(output, orient="records", index=False)
-                elif format == "jsonl":
-                    result.to_json(output, orient="records", lines=True, index=False)
-                elif format == "csv":
-                    result.to_csv(output, index=False)
-                else:
-                    raise ValueError("invalid format")
+                output = export_selection(cursor.sql(statement), format)
 
                 return Response(
-                    output.getvalue(),
+                    output,
                     headers={"Content-Type": "application/octet-stream"},
                 )
         except Exception as e:
@@ -317,6 +305,28 @@ def make_mcp_proxy(app: FastAPI):
             raise HTTPException(status_code=503, detail="No MCP WebSocket connected")
 
         return await handler.send_request(await request.json())
+
+
+# The same formats as the selection export in the viewer (see mosaic_exporter.ts).
+SELECTION_FORMATS = {
+    "json": "(FORMAT JSON, ARRAY true)",
+    "jsonl": "(FORMAT JSON)",
+    "csv": "(FORMAT CSV)",
+    "parquet": "(FORMAT parquet)",
+}
+
+
+def export_selection(selection: duckdb.DuckDBPyRelation, format: str) -> bytes:
+    if format not in SELECTION_FORMATS:
+        raise ValueError("invalid format")
+    # The server's connection has no filesystem access, so write the file with a
+    # separate connection, which only sees the selected rows.
+    rows = selection.fetch_arrow_reader()
+    with tempfile.TemporaryDirectory() as folder, duckdb.connect() as con:
+        path = Path(folder) / "selection"
+        con.register("selection", rows)
+        con.execute(f"COPY selection TO $1 {SELECTION_FORMATS[format]}", [str(path)])
+        return path.read_bytes()
 
 
 def make_duckdb_connection(df, additional_tables: dict | None = None):
